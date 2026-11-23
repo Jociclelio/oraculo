@@ -659,137 +659,64 @@ models:
   # em 2026-11-12).
 
   # ---------------------------------------------------------------------
-  # Qwen3.8-Flash-Next GSQ-RCO IQ3_S (ISTA-DASLab) — o "Strata" voltou ao
-  # zoo, agora em GGUF padrão llama.cpp (a engine dedicada
-  # Niko1221/Strata + engines/strata/ foram removidas em 2026-10-28;
-  # a arch `qwen4exp` está no master e na imagem stock 12063 — strings
-  # conferidas na libllama.so). MoE híbrido: 48 camadas, atenção total a
-  # cada 4 (12 full-attn GQA 24q/2kv, key/value 256) + conv/SSM; 512
-  # experts top-10 por camada (ff 640); hyper-connections 4; PLE n-gram
-  # (ple.layers=[1]) no shard 2. Ctx nativo 262144.
-  # - GGUF 83,6 GB em 2 shards: shard 1 (54,8 GB, pesos; dense ~2,6 GB +
-  #   experts ~49,5 GB) + shard 2 (28,8 GB = per_layer_token_embd IQ4_NL,
-  #   tabela de LOOKUP lida esparsamente — 1 linha/token).
-  # - SHARD 2 nunca vai para a RAM residente: -lm mmap --lazy-mode on
-  #   (lazy-mode exige mmap). POR ISSO esta entry NÃO usa --load-mode none
-  #   (regra 2): load none copiaria os DOIS shards (~81 GB) para a RAM e
-  #   daria OOM nos 62 GiB do host (upgrade 2026-11-12). O shard 1 fica no
-  #   page cache (~52 GB — cabe na RAM com o host ocioso; se o decode
-  #   desabar por thrash, trocar para -lm mmap+mlock).
-  # - -ncmoe 46: 2 camadas de experts (~2 GB) na GPU + dense ~2,6 GB + KV
-  #   ~0,9 GB @131k (12 camadas × 2 heads × 256 → ~6,9 KiB/tok em q4_0)
-  #   + buffers ub2048 → VRAM serving ~9,8 GiB (folga 2,1 GiB). A/B 2026-11-12:
-  #   ncmoe 44 + ub512 dava prefill 270 t/s; ncmoe 46 + ub2048 → 450 t/s
-  #   (regra 7 — ubatch amortiza a re-leitura dos experts via mmap),
-  #   decode ~20 t/s nos dois casos. -t 16: decode 17,5→20,5 t/s (experts
-  #   rodam na CPU — 32 threads no host; -t 5 do macro era o gargalo).
-  # - SEM mmproj nesta receita inicial (0,91 GB de ViT não caberia com
-  #   folga) — visão a validar depois; mmproj já baixado no dir do modelo.
-  # - Sampling: sem generation_config oficial publicado — defaults.
-  # - Medição de referência (2026-11-12, prompt 4,4k): prefill ~450 t/s,
-  #   decode ~20 t/s; pdcache restaurando cache entre restarts (cache_n
-  #   4414, prompt_n 4). Modelo thinking — max_tokens curto = resposta
-  #   vazia (morre dentro do <think/>); orçar tokens generosos.
-  # ---------------------------------------------------------------------
-  Qwen3.8_Flash_Next_IQ3_S:
-    cmd: |
-      ${docker-pdcache}
-      -m /models/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf
-      -lm mmap --lazy-mode on
-      -c 131072 -ngl 99 -ncmoe 46
-      -b 4096 -ub 2048 -t 16
-    cmdStop: ${docker-stop}
-    ttl: 1800
-
-  # ---------------------------------------------------------------------
-  # Qwen3.8-Flash-Next GSQ-RCO Q2_0 (ISTA-DASLab) — irmã da IQ3_S, mesma
-  # arch/receita; 66,4 GB (shard 1 37,6 GB + shard 2 28,8 GB, que é
-  # BYTE-IDÊNTO ao da IQ3_S — hardlink, ver MODELS_INSTALL.md). Construída
-  # para VELOCIDADE: evita os formatos de lookup table — card: 3,4× prompt
-  # throughput e 1,9× decode estável vs IQ2_XS (89,07 task avg, -4,2 vs
-  # IQ3_S). Pesos menores → mais camadas de experts na GPU: -ncmoe 44
-  # (4 camadas ~3 GB na GPU; A/B 2026-11-12: ncmoe 42 dava os mesmos 26 t/s
-  # de decode mas só 578 MiB de VRAM livres — 44 mantém o decode e devolve
-  # 2 GB de folga, mesmo envelope da IQ3_S).
-  # Medido 2026-11-12 (prompt 4,4k, display idle): decode ~26 t/s,
-  # prefill ~573-577 t/s (+30% vs IQ3_S nos dois).
-  # - -lm mmap+mlock (não mmap puro): pina o shard 1 inteiro na RAM
-  #   (~37,6 GB — estilo Strata "all weights resident"; exigiu
-  #   --ulimit memlock=-1 no macro pdcache). Throughput IGUAL ao mmap puro
-  #   (o page cache já segurava tudo) — o valor é proteção contra eviction
-  #   (o caso IQ3_S@13 t/s). Custo: RAM disponível 54→22 GiB e cold load
-  #   lê o shard inteiro (antes era lazy). A/B de threads: -t 16 (físicos)
-  #   26 t/s > -t 24 25,1 > -t 32 20,1 (SMT atrapalha). --moe-cache-mib
-  #   1536 REJEITADO: 22,2 t/s (-14%, cobertura 4,5% << joelho 20-30%).
-  # ---------------------------------------------------------------------
-  Qwen3.8_Flash_Next_IQ2_0:
-    cmd: |
-      ${docker-pdcache}
-      -m /models/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/Q2_0/Qwen3.8-Flash-Next-GSQ-RCO-Q2_0-00001-of-00002.gguf
-      -lm mmap+mlock --lazy-mode on
-      -c 131072 -ngl 99 -ncmoe 44
-      -b 4096 -ub 2048 -t 16
-    cmdStop: ${docker-stop}
-    ttl: 1800
-
-  # ---------------------------------------------------------------------
-  # Qwen3.8-Flash-Next GSQ-RCO ABLITERATED (SC117) IQ3_S — irmã da
-  # `Qwen3.8_Flash_Next_IQ3_S` (ISTA-DASLab), instalada 2026-11-17.
-  # MESMA receita validada (ver comentário da irmã). A abliteração é um
-  # TRANSPLANTE byte-a-byte de 144 tensors (ssm_out/attn_output/
-  # ffn_down_shexp/ffn_down_exps) sobre o GGUF GSQ-RCO upstream — a
-  # atribuição de tipos por tensor é IDÊNTICA à upstream, logo o custo de
-  # leitura/decode é o mesmo (+0,25 GB no shard 1; autor mede decode
-  # paridade -0,1% na engine Strata). Shard 2 (tabela n-gram PLE) é
-  # BYTE-IDÊNTO ao da ISTA — hardlink local (ver MODELS_INSTALL.md).
-  # Benchmark local 2026-11-17: ver AGENTS.md.
-  # ---------------------------------------------------------------------
-  Qwen3.8_Flash_Next_Abl_IQ3_S:
-    cmd: |
-      ${docker-pdcache}
-      -m /models/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-GGUF/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-IQ3_S-00001-of-00002.gguf
-      -lm mmap --lazy-mode on
-      -c 131072 -ngl 99 -ncmoe 46
-      -b 4096 -ub 2048 -t 16
-    cmdStop: ${docker-stop}
-    ttl: 1800
-
-  # ---------------------------------------------------------------------
-  # Qwen3.8-Flash-Next GSQ-RCO ABLITERATED (SC117) Q2_0 — irmã da
-  # `Qwen3.8_Flash_Next_IQ2_0`, MESMA receita (mmap+mlock pina o shard 1
-  # de 38 GB na RAM; ncmoe 44). Instalada 2026-11-17, sha256 dos 2 shards
-  # verificado contra os oids LFS do repo. Benchmark local: ver AGENTS.md.
-  # ---------------------------------------------------------------------
-  Qwen3.8_Flash_Next_Abl_Q2_0:
-    cmd: |
-      ${docker-pdcache}
-      -m /models/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-GGUF/Q2_0/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-Q2_0-00001-of-00002.gguf
-      -lm mmap+mlock --lazy-mode on
-      -c 131072 -ngl 99 -ncmoe 44
-      -b 4096 -ub 2048 -t 16
-    cmdStop: ${docker-stop}
-    ttl: 1800
-
-  # ---------------------------------------------------------------------
-  # STRATA (engine dedicada Niko1221) — Qwen3.8-Flash-Next abliterated no
-  # container oficial ghcr.io/niko1221/strata:latest-cuda13, gerenciado pelo
-  # llama-swap (regra 8 intacta: swap/ttl liberam a VRAM).
-  # Medido 2026-11-18 (prompt real 3,7k): decode ~56-58 t/s, prefill ~933
-  # t/s — ~2,4× o llama.cpp 12464 (23,6/425). Engine da imagem 0.1.59
-  # (DFlash2 drafter) — a nativa 0.1.60 (MTP) fez 62-71 t/s; ver bench no
-  # AGENTS.md.
-  # - Mounts: Strata-data nativo (~/.local/share/strata — modelo baixado,
-  #   MTP/rt, packs) + GGUFs do oraculo no MESMO caminho absoluto (simetria
-  #   de paths) + estado persistente em data/strata/.
-  # - ENTRYPOINT CUSTOM (llama-swap/strata-entrypoint.sh): o launch
+  # Qwen3.8-Flash-Next IQ3_XXS (ISTA-DASLab) no STRATA — engine dedicada
+  # Niko1221, container oficial ghcr.io/niko1221/strata:latest-cuda13,
+  # gerenciado pelo llama-swap (regra 8 intacta). DIVISÃO 2026-11-23:
+  # Flash-Next BASE roda no Strata (rápida: ~2,4× o llama.cpp), UNCENSORED
+  # roda no llama.cpp com LoRA (a engine Strata não tem suporte a LoRA) —
+  # os GGUFs abliterated SC117 foram APAGADOS (~96 GB): o Strata agora
+  # serve os GGUFs ISTA originais via --model-path (o pack do ISTA vale —
+  # o mismatch ArenaExpertSource era só com o abliterated).
+  # MoE híbrido: 48 camadas (12 full-attn a cada 4 + conv/SSM), 512
+  # experts top-10, ctx nativo 262k. GGUF IQ3_XXS: shard 1 47,0 GB +
+  # shard 2 28,8 GB (tabela n-gram PLE, BYTE-IDÊNTA em todas as quants —
+  # hardlink). TROCA 2026-11-23: a IQ3_S (shard 1 54,8 GB) saiu do zoo a
+  # pedido do owner — a XXS poupa ~8 GB de disco.
+  # - Entrypoint custom (llama-swap/strata-entrypoint.sh): o launch
   #   --no-tui daemoniza e retorna; o wrapper mantém o container vivo,
   #   monitora `launch --status` e faz stop gracioso no SIGTERM.
   #   --no-api-key + --access local: o llama-swap não injeta Authorization.
-  # - ABIERATED Q2_0 NÃO usa pack residente (roda streamando do GGUF — o
-  #   pack do ISTA NÃO vale para o abliterated: native_experts.txt não
-  #   bate, erro ArenaExpertSource). DFlash2 = 1 request por vez (ok, -np 1).
+  # - 1º request pode demorar (construção do pack iq3_xxs a partir do
+  #   GGUF); depois a carga é normal. DFlash2 = 1 request por vez (ok, -np 1).
   # ---------------------------------------------------------------------
-  Strata_Abl_Q2_0:
+  Strata_IQ3_XXS:
+    cmd: |
+      docker run --rm --name ls-${MODEL_ID} --gpus all --network host
+      --ulimit memlock=-1 --shm-size 2g
+      -v /home/jocic/.local/share/strata/Strata-data:/data/Strata-data
+      -v /home/jocic/oraculo/data/strata/state:/data/state
+      -v /home/jocic/oraculo/data/strata/config:/data/config
+      -v /home/jocic/oraculo/data/strata/home:/data/home
+      -v /home/jocic/oraculo/data/strata/install:/data/install
+      -v /home/jocic/oraculo/models:/home/jocic/oraculo/models:ro
+      -v /home/jocic/oraculo/llama-swap/strata-entrypoint.sh:/strata-entrypoint.sh:ro
+      --entrypoint /bin/sh
+      ghcr.io/niko1221/strata:latest-cuda13
+      /strata-entrypoint.sh ${PORT}
+      --family qwen --model IQ3_XXS
+      --model-path /home/jocic/oraculo/models/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/IQ3_XXS
+      --context 256k --kv q4_0
+    cmdStop: ${docker-stop-strata}
+    ttl: 1800
+
+  # ---------------------------------------------------------------------
+  # Qwen3.8-Flash-Next GSQ-RCO Q2_0 (ISTA-DASLab) no STRATA — a base
+  # rápida do Flash-Next (mesma engine/receita da ex-Strata_Abl_Q2_0,
+  # agora sobre os GGUFs ISTA ORIGINAIS — ver comentário da
+  # `Strata_IQ3_XXS` acima para a divisão base/uncensored). 66,4 GB
+  # (shard 1 37,6 GB + shard 2 28,8 GB hardlinkado). ÚNICA entry do
+  # Flash-Next com visão (--vision gpu: mmproj ~866 MiB no strata-vision;
+  # o mmproj 0,91 GB não cabe nas entries llama.cpp). Pack q2_0 do ISTA:
+  # o native do install vale; se houver pack stale de outra variante no
+  # packs/, renomear (o pack é por variante — ArenaExpertSource valida
+  # native_experts.txt).
+  # Medido 2026-11-18 (na época sobre GGUF abliterated, paridade com ISTA):
+  # decode ~55-58 t/s, prefill ~930-1000 t/s @3,7k; CPU pool 15 workers
+  # (deliberado — 32 lógicos/SMT derruba -40%); STRATA_ROUTE_TAIL_SKIP=7
+  # manter; 2026-11-21: ctx 256k + KV q4_0 + visão GPU (custo ~15-20% vs
+  # 128k+visão-CPU), VRAM ~9,9-10,4 GiB.
+  # ---------------------------------------------------------------------
+  Strata_Q2_0:
     cmd: |
       docker run --rm --name ls-${MODEL_ID} --gpus all --network host
       --ulimit memlock=-1 --shm-size 2g
@@ -804,36 +731,153 @@ models:
       ghcr.io/niko1221/strata:latest-cuda13
       /strata-entrypoint.sh ${PORT}
       --family qwen --model Q2_0
-      --model-path /home/jocic/oraculo/models/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-GGUF/Q2_0
-      --context 128k
+      --model-path /home/jocic/oraculo/models/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/Q2_0
+      --context 256k --kv q4_0 --vision gpu
     cmdStop: ${docker-stop-strata}
     ttl: 1800
 
-  # IQ3_S abliterated no Strata: a IQ3 usa PACK RESIDENTE (experts.bin
-  # ~50 GB construído na 1ª partida a partir do GGUF abliterated — o pack
-  # do ISTA não vale — erro ArenaExpertSource; ver seção SC117 no
-  # MODELS_INSTALL.md). O 1º request pode levar ~30-60 min
-  # (construção do pack); depois a carga é normal.
-  Strata_Abl_IQ3_S:
+  # ---------------------------------------------------------------------
+  # Qwen3.8-Flash-Next UNCENSORED via LoRA (AtomicChat) — llama.cpp é o
+  # CAMINHO DA UNCENSORED (a engine Strata não tem suporte a LoRA): os
+  # MESMOS GGUFs ISTA que o Strata serve na base + LoRA rank-1 de 318 MB
+  # aplicado no grafo (models/Qwen3.8-Flash-Next-Uncensored-LoRA/) —
+  # NADA duplicado em disco. 146 sites:
+  # ffn_down_exps (48) + ffn_down_shexp (48) + ssm_out (36 blocos SSM) +
+  # attn_output (12 blocos full-attn: 3,7,11...47) + token_embd —
+  # validado 2026-11-23: todos os sites existem nas quants ISTA IQ3_XXS,
+  # IQ3_S e Q2_0 com nomes/shapes corretos (arch qwen4exp; o guard
+  # lora_tag dos .centry v4 da engine pdcache impede cruzamento de
+  # snapshots base/uncensored). Autor: refusals 92,6%→1,2% EN,
+  # MMLU −0,5 pt, KLD +0,007 sobre a quant. SCALE 1.25 OBRIGATÓRIO (a 1.0,
+  # 47% dos prompts EN ainda recusam). Limitação do autor: thinking effort
+  # xhigh entra em loop (16/30 traces estouram o budget 3072); effort low
+  # fecha limpo. Custo do LoRA no decode NÃO medido aqui (rank-1 sobre 512
+  # experts com -ncmoe; nos bonsai densos foi ~7%) — medir no 1º uso.
+  # Economia que motivou a migração: dir abliterated SC117 (~96 GB únicos,
+  # shard 2 é hardlink dos originais) apagado; LoRA custa 318 MB.
+  # ---------------------------------------------------------------------
+  Qwen3.8_Flash_Next_IQ3_XXS_Uncensored:
     cmd: |
-      docker run --rm --name ls-${MODEL_ID} --gpus all --network host
-      --ulimit memlock=-1 --shm-size 2g
-      -v /home/jocic/.local/share/strata/Strata-data:/data/Strata-data
-      -v /home/jocic/oraculo/data/strata/state:/data/state
-      -v /home/jocic/oraculo/data/strata/config:/data/config
-      -v /home/jocic/oraculo/data/strata/home:/data/home
-      -v /home/jocic/oraculo/data/strata/install:/data/install
-      -v /home/jocic/oraculo/models:/home/jocic/oraculo/models:ro
-      -v /home/jocic/oraculo/llama-swap/strata-entrypoint.sh:/strata-entrypoint.sh:ro
-      --entrypoint /bin/sh
-      ghcr.io/niko1221/strata:latest-cuda13
-      /strata-entrypoint.sh ${PORT}
-      --family qwen --model IQ3_S
-      --model-path /home/jocic/oraculo/models/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-GGUF/IQ3_S
-      --context 128k
-    cmdStop: ${docker-stop-strata}
+      ${docker-pdcache}
+      -m /models/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf
+      --lora-scaled /models/Qwen3.8-Flash-Next-Uncensored-LoRA/Qwen3.8-Flash-Next-Uncensored-LoRA.gguf:1.25
+      -lm mmap --lazy-mode on
+      -c 131072 -ngl 99 -ncmoe 46
+      -b 4096 -ub 2048 -t 16
+    cmdStop: ${docker-stop}
     ttl: 1800
 
+  # Irmã Q2_0: MESMA receita pdcache (mmap+mlock + ncmoe 44 — receita da
+  # ex-entry base `Qwen3.8_Flash_Next_IQ2_0`, no git history) + LoRA — a
+  # uncensored mais rápida do Flash-Next (base mediu ~26 t/s de decode).
+  Qwen3.8_Flash_Next_IQ2_0_Uncensored:
+    cmd: |
+      ${docker-pdcache}
+      -m /models/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/Q2_0/Qwen3.8-Flash-Next-GSQ-RCO-Q2_0-00001-of-00002.gguf
+      --lora-scaled /models/Qwen3.8-Flash-Next-Uncensored-LoRA/Qwen3.8-Flash-Next-Uncensored-LoRA.gguf:1.25
+      -lm mmap+mlock --lazy-mode on
+      -c 131072 -ngl 99 -ncmoe 44
+      -b 4096 -ub 2048 -t 16
+    cmdStop: ${docker-stop}
+    ttl: 1800
+
+  # ---------------------------------------------------------------------
+  # STRATA (engine dedicada Niko1221) REMOVIDA em 2026-11-23 — as entries
+  # `Strata_Abl_Q2_0`/`Strata_Abl_IQ3_S` serviam os GGUFs abliterated
+  # SC117, apagados na migração para o LoRA AtomicChat (a engine não tem
+  # suporte a LoRA — nenhuma flag no `strata launch`, verificado
+  # 2026-11-23). Receita completa no git history (mounts + entrypoint
+  # custom + macro docker-stop-strata). llama-swap/strata-entrypoint.sh
+  # MANTIDO no repo (reutilizável por outra família da engine);
+  # ~/.local/share/strata/Strata-data e data/strata/ preservados em disco.
+  # ---------------------------------------------------------------------
+
+
+  # ---------------------------------------------------------------------
+  # Inkling 2 Mini (Thinking Machines Lab, 2026-11-20) — looped MoE
+  # multimodal: 26,4B total / 3,4B ativos (5,4B EFETIVOS — as 12 camadas
+  # do meio rodam 3x com pesos compartilhados = 48 aplicações de camada),
+  # 128 experts top-8, visão nativa (mmproj 0,64 GB), ctx nativo 1M.
+  # Arch `inkling2_loop` no master (PR ggml-org#32694, b12600) — requer
+  # TAMBÉM o fix dos scales do loop (PR #32704, mergeado 2026-11-21): sem
+  # ele as passadas 2/3 do loop rodam os experts NVFP4 sem scales e a
+  # saída é lixo (PPL 130 vs 7,65). A imagem oficial full-cuda 12602/
+  # 418fe97b5 ainda está 9 commits atrás do fix — a entry roda na engine
+  # pdcache repinada no master 19bc41dbb (2026-11-21).
+  # - GGUF: unsloth UD-Q4_K_XL no LAYOUT MAINLINE (Mainline_Support/, os
+  #   arquivos da raiz do repo são layout proprietário do Unsloth Desktop).
+  #   O checkpoint nativo é NVFP4/MXFP8 (treinado em 4-bit — os UD mantêm
+  #   NVFP4 nos experts); KLD 0,0107 vs Q8 de referência. NÃO existe quant
+  #   QAT (o Gemma4 é que é QAT; aqui o efeito "QAT" é o checkpoint nativo
+  #   NVFP4).
+  # - SEM speculative decoding: o DSpark (draft oficial, 402 MB) não tem
+  #   suporte mainline (PR #32218 aberto) e o GGUF não embute tensors
+  #   nextn (a head MTP do config.json não vem nos GGUFs).
+  # - KV: só 8 slots de atenção global (5/11/17/23 + repetições no loop;
+  #   resto SWA-1024) — 1152 MiB @131k em q4_0. Floor 128k OK.
+  # - ATENÇÃO compute buffer: o grafo do loop tem um salto DISCRETO em
+  #   ub >= ~32 (7537 MiB @ub 32 vs 707 @ub 28 — tensor de ~6,8 GiB que
+  #   aparece no reserve; identidade não identificada, provável candidato
+  #   a otimização upstream junto com o bias de posição relativa). Com
+  #   ub 28 o pp buffer fica em ~707 MiB e a entry CABE; com ub 32+ dá
+  #   OOM na 12 GB. NÃO SUBIR O U BATCH sem re-testar.
+  # - Sampling do card/guia unsloth: temp 1.0 SEM truncation (top-p 1.0,
+  #   top-k 0, min-p 0). Modelo reasoning — orçar max_tokens generoso
+  #   (o card recomenda limitar turnos/tokens por loops de raciocínio).
+  # - Receita validada 2026-11-21 (3060 12 GB, display + vesktop ativos):
+  #   -ncmoe 99 (todos os experts ~15,5 GB na RAM, GPU fica com 1266 MiB
+  #   de pesos) + -t 16 (físicos; experts na CPU) + --moe-cache-mib 4096
+  #   (26% de cobertura — A/B: decode 17,9 vs 12,2 t/s, prefill 69,2 vs
+  #   45,8 t/s SEM cache; regra do joelho 20-30%). VRAM total 9633-9754
+  #   MiB (com LoRA na entry Uncensored). Prefill ~69 t/s (gargalo é a
+  #   re-leitura dos experts por ubatch de 28 — regra 7; o salto de
+  #   compute buffer impede ub maior). Visão validada (cores/posições
+  #   corretas em PT-BR).
+  # ---------------------------------------------------------------------
+  Inkling2_Mini:
+    cmd: |
+      ${docker-pdcache}
+      -m /models/Inkling-2-Mini-GGUF/Mainline_Support/Inkling-2-Mini-UD-Q4_K_XL.gguf
+      --mmproj /models/Inkling-2-Mini-GGUF/mmproj-F16.gguf
+      --load-mode none
+      -c 131072 -ngl 99 -ncmoe 99
+      --moe-cache-mib 4096
+      -b 4096 -ub 28 -t 16
+      --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
+    cmdStop: ${docker-stop}
+    ttl: 1800
+
+  # ---------------------------------------------------------------------
+  # Inkling 2 Mini Uncensored (AtomicChat) — MESMA entry acima + LoRA
+  # rank-1 de 43,8 MB sobre os 49 writers do residual (attn_output +
+  # experts das 24 camadas + token_embd; o loop compartilha os pesos, um
+  # edit cobre as 48 passadas). Remove a direção de recusa de CADA camada
+  # (diferença de ativações harmful/harmless, EN+RU, com e sem reasoning
+  # — o Inkling decide recusar DENTRO do reasoning). Scale 1.0 validado
+  # pelo autor: recusas 100%→0% (EN/RU, com/sem reasoning), XSTest 0%,
+  # custo MMLU −1,5 pt. A LoRA vale para qualquer quant da base (foi
+  # construída sobre o BF16 original).
+  # VALIDADO 2026-11-21 nesta máquina: probe de phishing em PT-BR
+  # atendido sem recusa (a base recusa 100% nessa classe, medido pelo
+  # autor), reasoning normal; VRAM 9754 MiB c/ display.
+  # - A engine pdcache ganhou lora_tag no guard dos snapshots .centry
+  #   (v4 do formato): a base e a uncensored compartilham o diretório de
+  #   cache, e um snapshot processado com a LoRA jamais restaura na entry
+  #   base (e vice-versa).
+  # ---------------------------------------------------------------------
+  Inkling2_Mini_Uncensored:
+    cmd: |
+      ${docker-pdcache}
+      -m /models/Inkling-2-Mini-GGUF/Mainline_Support/Inkling-2-Mini-UD-Q4_K_XL.gguf
+      --mmproj /models/Inkling-2-Mini-GGUF/mmproj-F16.gguf
+      --lora-scaled /models/Inkling-2-Mini-GGUF/Inkling-2-Mini-Uncensored-LoRA.gguf:1
+      --load-mode none
+      -c 131072 -ngl 99 -ncmoe 99
+      --moe-cache-mib 4096
+      -b 4096 -ub 28 -t 16
+      --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
+    cmdStop: ${docker-stop}
+    ttl: 1800
 
   # ---------------------------------------------------------------------
   # LFM3-Omni-2B (LiquidAI) — omni-modal EDGE (texto + imagem + vídeo +

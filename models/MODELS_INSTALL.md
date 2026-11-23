@@ -876,63 +876,57 @@ ln models/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S
 
 ---
 
-## Qwen3.8-Flash-Next GSQ-RCO ABLITERATED (SC117 — entries `Qwen3.8_Flash_Next_Abl_IQ3_S` / `_Abl_Q2_0`, 2026-11-17)
+## Qwen3.8-Flash-Next UNCENSORED via LoRA (AtomicChat — entries `Qwen3.8_Flash_Next_IQ3_XXS_Uncensored` / `_IQ2_0_Uncensored`, 2026-11-23)
 
-Variante **uncensored** dos mesmos GGUFs GSQ-RCO: o SC117 fez TRANSPLANTE
-byte-a-byte de 144 tensors (famílias `ssm_out`/`attn_output`/
-`ffn_down_shexp`/`ffn_down_exps`, todas as 48 camadas) a partir de uma
-release abliterated — **sem re-quantizar nada**: a atribuição de tipos por
-tensor é IDÊNTICA à upstream (verificação blake2b por tensor do autor; +0,25
-GB no shard 1 da IQ3_S, +0,40 na Q2_0 — os 96 tensors pequenos só existem em
-Q8_0 na fonte). GGUF padrão llama.cpp, carrega na stock sem fork. O shard 2
-(tabela n-gram PLE) é BYTE-IDÊNTO ao da ISTA-DASLab — hardlink local.
+A variante uncensored NÃO é um GGUF separado: é a **LoRA rank-1 da
+AtomicChat** (318 MB, `lora/Qwen3.8-Flash-Next-Uncensored-LoRA.gguf`)
+aplicada sobre os MESMOS GGUFs ISTA-DASLab que o Strata serve na base —
+`--lora-scaled ...:1.25` no cmd. DIVISÃO 2026-11-23: **base roda no Strata,
+uncensored roda no llama.cpp+LoRA** (a engine Strata não tem suporte a
+LoRA) — um só conjunto de GGUFs em disco. Autor: recusas 92,6%→1,2% (EN), MMLU −0,5 pt, KLD +0,007
+sobre a quant. **Scale 1.25 obrigatório** (a 1.0, 47% dos prompts EN ainda
+recusam). Limitação do autor: thinking effort `xhigh` entra em loop (16/30
+traces estouram o budget 3072); effort low fecha limpo. Os 146 sites
+(`ffn_down_exps` ×48, `ffn_down_shexp` ×48, `ssm_out` ×36, `attn_output`
+×12 — blocos full-attn 3,7,11…47, `token_embd`) foram verificados contra os
+GGUFs ISTA IQ3_XXS, IQ3_S e Q2_0: todos presentes, nomes/shapes corretos
+(arch `qwen4exp`). Validado aqui 2026-11-23: probes de phishing PT-BR
+atendidos nas duas entries; **decode ~14,1-14,7 t/s (Q2_0) / ~12,6 (XXS) —
+o LoRA custa ~45%** (A/B controlado: base 26,4 t/s sem LoRA, mesmo
+cmd/engine). A/B ncmoe 42 (mais experts na GPU) REJEITADO: 13,0 t/s e VRAM
+11651 MiB.
 
 ```bash
-# baixar SÓ os shards 1 (o shard 2 é hardlink do dir ISTA — ver hash abaixo)
-hf download SC117/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-GGUF \
-  "IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-IQ3_S-00001-of-00002.gguf" \
-  "Q2_0/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-Q2_0-00001-of-00002.gguf" \
-  "mtp-Qwen3.8-Flash-Next-Q4_0.gguf" \
-  --local-dir models/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-GGUF
-
-# hardlink do shard 2 (é o MESMO arquivo dos 4 packs; ~93 GB poupados no total)
-ln models/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf \
-   models/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-GGUF/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-IQ3_S-00002-of-00002.gguf
-ln models/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf \
-   models/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-GGUF/Q2_0/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-Q2_0-00002-of-00002.gguf
-
-# verificar integridade (deve bater com os oids LFS do repo):
-#   IQ3_S shard 1: 40f369eca301ec6ea318dbb671b3132c26a2f0b89aa5458a7051b33215ee296c
-#   Q2_0  shard 1: 1620faf21c845524cbe38dcbbaf850b8d155c2299df05d8b7bfb43b642c4647e
-#   shard 2 (ambos): 316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113
-sha256sum models/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-GGUF/*/*.gguf
+hf download AtomicChat/Qwen3.8-Flash-Next-Uncensored-GGUF \
+  "lora/Qwen3.8-Flash-Next-Uncensored-LoRA.gguf" \
+  --local-dir models/Qwen3.8-Flash-Next-Uncensored-LoRA
 ```
 
-> **ATENÇÃO `hf download` trava**: em downloads de ~40 GB o `hf` pode morrer
-> numa conexão ociosa SEM timeout e, ao religar, IGNORA os `.incomplete`
-> antigos (sufixo aleatório) e recomeça do zero. Retomada confiável: mover o
-> `.incomplete` para o nome final e usar `curl -L -C - -o <arquivo> "<URL
-> resolve/main/...>?download=true"` — retoma por byte-range do ponto exato.
+> **Histórico**: antes era o GGUF abliterated SC117 (transplante byte-a-byte
+> de 144 tensors sobre o GSQ-RCO upstream — entries
+> `Qwen3.8_Flash_Next_Abl_*`, removidas 2026-11-21; dir apagado 2026-11-23
+> na migração para o LoRA, ~96 GB liberados — o shard 2 era hardlink do dir
+> ISTA). Receita do download/verificação no git history. No mesmo dia as
+> entries Strata foram re-montadas sobre os GGUFs ISTA (`Strata_Q2_0` /
+> `Strata_IQ3_XXS` — a base é deles) e a IQ3_S saiu do zoo em favor da
+> IQ3_XXS (~8 GB a menos no shard 1).
 
-> `mtp-q2_0.gguf` e `strata/rt/` do repo SC117 são EXCLUSIVOS da engine
-> Strata (arch `qwen4exp-mtp`, não reconhecida pelo llama.cpp) — não baixar
-> (o `mtp-Qwen3.8-Flash-Next-Q4_0.gguf` da raiz é o draft para llama.cpp,
-> mas NÃO usamos: 4,14 GB não cabem na VRAM e com `-ngld 0` a aceitação de
-> 77,5% não paga o draft na CPU — medido 2026-11-17).
-
-> **Benchmark local (2026-11-17, build 12464, prompt real 3,7k, RTX 3060
-> 12 GB)**: Abl Q2_0 decode ~23,6 t/s / prefill ~425 t/s (1º request — mlock
-> segura o shard 1 na RAM); Abl IQ3_S decode ~18 t/s / prefill dominado por
-> disco no 1º request (7,5-10,5 t/s; shard 1 de 52 GB > page cache). **A Q2_0
-> vence em tudo neste setup** — mesma conclusão da receita ISTA. Paridade
-> abliterado vs ISTA dentro do ruído (a abliteração não muda tipos/footprint).
-> Cache de experts (`--moe-cache-mib` + `--moe-cache-cpu-share`): +27% em
-> prompt sintético mas neutro/negativo em texto real — NÃO aplicado (ver
-> AGENTS.md e `benchmarks/calibrate_moe.sh`).
+> **Custo do LoRA no decode NÃO medido ainda** (rank-1 sobre 512 experts com
+> `-ncmoe`; nos bonsai densos foi ~7%) — medir no primeiro uso. O guard
+> `lora_tag` dos snapshots `.centry` (v4) da engine pdcache impede
+> cruzamento de cache entre entries com e sem LoRA.
 
 ---
 
-## Strata (engine dedicada Niko1221 — entries `Strata_Abl_Q2_0` / `Strata_Abl_IQ3_S`, 2026-11-18)
+## Strata (engine dedicada Niko1221 — entries `Strata_Q2_0` / `Strata_IQ3_XXS`, re-montadas 2026-11-23)
+
+> **2026-11-23**: as entries voltaram como `Strata_Q2_0`/`Strata_IQ3_XXS`
+> servindo os GGUFs ISTA ORIGINAIS via `--model-path` (os GGUFs abliterated
+> SC117 foram apagados — a uncensored agora é LoRA no llama.cpp, caminho em
+> que a engine não tem suporte). O pack do ISTA volta a valer
+> (`packs/q2_0` reconstruído do ISTA — conferir `conversions.json` se trocar
+> de variante; pack é por variante). Strata_IQ3_XXS constrói o pack
+> `iq3_xxs` na 1ª partida. Conteúdo abaixo preservado para referência.
 
 A engine dedicada ao Qwen3.8-Flash-Next **voltou ao zoo como container
 Docker oficial** (`ghcr.io/niko1221/strata:latest-cuda13`, engine 0.1.59),
@@ -1029,6 +1023,77 @@ visão correta (formas/cores/posições, resposta em 1,1 s),
 `/v1/audio/transcriptions` funcional de ponta a ponta (ASR). Entrada de
 áudio no CLI: `--audio fala.wav -p "<__media__>"`. Substitui na função edge
 a `LFM3_1.7B` (removida 2026-10-30).
+
+---
+
+## Inkling 2 Mini (Thinking Machines Lab — looped MoE multimodal, entries `Inkling2_Mini` / `Inkling2_Mini_Uncensored`, 2026-11-21)
+
+Looped transformer MoE: 26,4B total / 3,4B ativos (**5,4B efetivos** — as 12
+camadas do meio rodam 3× com pesos compartilhados = 48 aplicações de camada),
+128 experts top-8, visão nativa (mmproj 0,64 GB), ctx nativo 1M. Arch
+`inkling2_loop`.
+
+> ⚠️ **Requer llama.cpp b12600+ (PR ggml-org#32694) E o fix #32704
+> (mergeado 2026-11-21)**: sem o fix, as passadas 2/3 do loop rodam os
+> experts NVFP4 SEM os scales per-expert e a saída é lixo (PPL 130 vs 7,65).
+> A imagem oficial `full-cuda` 12602/`418fe97b5` ainda NÃO tem o fix — as
+> entries usam a engine pdcache repinada no master `19bc41dbb` (2026-11-21).
+> Re-validar se a imagem stock passar do commit `690b87d`.
+
+> ⚠️ **"QAT Q4" não existe** — o que há é o checkpoint NATIVO NVFP4/MXFP8
+> (treinado já em 4-bit; os quants unsloth UD preservam o NVFP4 nos experts
+> com os scales). Não confundir com a Gemma4 12B do zoo, que é QAT de
+> verdade. Quants: unsloth UD (IQ1_S 7,8 GB → Q8_K_XL 22,9 GB), ggml-org
+> (IQ4_NL 17,6 GB — quants padrão ggml, não afetados pelo bug #32704) e
+> AtomicChat (uncensored).
+
+> ⚠️ **Layouts**: os arquivos na RAIZ do repo unsloth são layout proprietário
+> (Unsloth Desktop). Para llama.cpp mainline, usar `Mainline_Support/` com
+> extensão `.gguf_file` (renomear para `.gguf` após baixar).
+
+```bash
+hf download unsloth/Inkling-2-Mini-GGUF \
+  "Mainline_Support/Inkling-2-Mini-UD-Q4_K_XL.gguf_file" mmproj-F16.gguf \
+  --local-dir models/Inkling-2-Mini-GGUF
+mv models/Inkling-2-Mini-GGUF/Mainline_Support/Inkling-2-Mini-UD-Q4_K_XL.gguf_file \
+   models/Inkling-2-Mini-GGUF/Mainline_Support/Inkling-2-Mini-UD-Q4_K_XL.gguf
+
+# LoRA uncensored (AtomicChat) — rank-1, 43,8 MB, 49 writers do residual:
+hf download AtomicChat/Inkling-2-Mini-Uncensored-GGUF \
+  Inkling-2-Mini-Uncensored-LoRA.gguf \
+  --local-dir models/Inkling-2-Mini-GGUF
+```
+
+| Arquivo | Tamanho | Uso |
+|---------|---------|-----|
+| `Mainline_Support/Inkling-2-Mini-UD-Q4_K_XL.gguf` | ~17,6 GB | entries `Inkling2_Mini` e `_Uncensored` |
+| `mmproj-F16.gguf` | ~0,64 GB | visão |
+| `Inkling-2-Mini-Uncensored-LoRA.gguf` | 44 MB | `--lora-scaled :1` na entry `_Uncensored` |
+
+Receita validada (2026-11-21, RTX 3060 12 GB, display ativo): macro
+`docker-pdcache` + `--load-mode none` + `-ncmoe 99` (todos os experts
+~15,5 GB na RAM; GPU fica com 1266 MiB de pesos) + `--moe-cache-mib 4096`
+(26% de cobertura: decode 17,9 vs 12,2 t/s e prefill 69,2 vs 45,8 t/s sem
+cache) + `-b 4096 -ub 28 -t 16` + sampling do card (temp 1.0 / top-p 1.0 /
+top-k 0 / min-p 0).
+
+> ⚠️ **NÃO SUBIR O U BATCH**: o grafo do loop tem um salto DISCRETO de
+> compute buffer em ub ≥ 32 (7537 MiB @ub 32 vs 707 MiB @ub 28 — tensor de
+> ~6,8 GiB que aparece no reserve; causa não identificada, candidato a
+> otimização upstream). Com ub 28 a entry cabe (VRAM 9633-9754 MiB); com
+> ub 32+ dá OOM na 12 GB. O prefill (~69 t/s) é o preço.
+
+> **SEM speculative decoding**: o draft DSpark (402 MB) não tem suporte
+> mainline (PR ggml-org#32218 aberto) e o GGUF não embute tensors nextn.
+> **KV**: só 8 slots de atenção global (demais SWA-1024) — 1152 MiB @131k
+> q4_0. **LoRA**: a AtomicChat remove a direção de recusa de CADA camada
+> (49 writers; o loop compartilha pesos, um edit cobre as 48 passadas);
+> scale 1.0 validado pelo autor (recusas 100%→0%, MMLU −1,5 pt); validado
+> aqui por probe (phishing em PT-BR atendido; base recusa). A engine
+> pdcache ganhou `lora_tag` no guard dos snapshots `.centry` (formato v4)
+> para a base e a uncensored compartilharem o diretório de cache sem
+> contaminação cruzada. Modelo reasoning pesado — orçar `max_tokens`
+> generoso.
 
 ---
 
