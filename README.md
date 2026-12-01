@@ -388,6 +388,8 @@ Detalhes (modelos, workflows, mapeamento de nós): `DOCKER.md` e
 | `./manage.sh unload` | Descarregar modelos `ls-*` (libera VRAM p/ ComfyUI) |
 | `./manage.sh unload --hard` | + parar o ComfyUI (zera o contexto CUDA ~104-220 MiB); religar com `docker start comfyui` |
 | `./manage.sh vram` | Mapa da VRAM: total/usado/livre + todos os processos da GPU (compute + gráficos) |
+| `./manage.sh models [--json]` | Descoberta automática de modelos: escaneia `models/` + Strata-data e cruza com o config (entries vivas/quebradas, qual entry usa cada GGUF, órfãos sem entry) |
+| `./manage.sh sync-opencode` | Regenera os modelos do oraculo no seletor do OpenCode (provider `vllm` em `~/.config/opencode/opencode.json` ← config.yaml; roda sozinho em todo `start`/`restart`; o OpenCode recarrega o seletor sem restart) |
 | `watch -n 2 ./bin/dashboard.sh` | Dashboard de terminal: modelo ativo, prefill/decode (último request), VRAM da GPU |
 
 O `bin/dashboard.sh` é one-shot (sem dependências além de `docker`,
