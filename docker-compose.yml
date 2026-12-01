@@ -320,11 +320,45 @@ services:
       - API_PORT=2785
       - DOCKER_HOST=tcp://openwa-docker-proxy:2375
       - DATABASE_TYPE=sqlite
+      # Permite webhooks do openwa apontarem para o host (ponte wa-ia-bridge)
+      - SSRF_ALLOWED_HOSTS=172.17.0.1
     volumes:
       - ./data/openwa:/app/data
       - ./data/openwa/sessions:/app/data/sessions
     depends_on:
       - openwa-docker-proxy
+
+  # =========================================================
+  # wa-ia-bridge — Ponte WhatsApp (!ia / !resume) <-> Open WebUI
+  # =========================================================
+  # Webhook do openwa (chat "Eu Mesmo" + !resume/!ia em todos os chats,
+  # só fromMe) → consulta o Open WebUI (GLM-5.3-Flash) e responde no
+  # próprio chat. Python stdlib puro, sem dependências.
+  # network_mode host: precisa alcançar openwa/open-webui por localhost
+  # E ser alcançado pelo openwa via 172.17.0.1 (webhook já registrado lá).
+  # Config com secrets em data/wa-ia-bridge/config.json (gitignored).
+  # Systemd equivalente desativado (~/wa-ia-bridge/) — o container substitui.
+  # =========================================================
+  wa-ia-bridge:
+    build: ./wa-ia-bridge
+    image: wa-ia-bridge:local
+    container_name: wa-ia-bridge
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - WIA_CONFIG=/data/config.json
+      - WIA_LOG=/data/bridge.log
+    volumes:
+      - ./data/wa-ia-bridge:/data
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8790/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      - openwa
+      - open-webui
 
   # =========================================================
   # hermes — Hermes Agent (Nous Research) sob o porteiro hermes-gate

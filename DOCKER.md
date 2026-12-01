@@ -124,6 +124,27 @@ curl "http://localhost:8888/search?q=teste&format=json"
 
 Gateway WhatsApp com MCP habilitado. Sessões persistidas (sqlite + `data/openwa/sessions`) iniciam automaticamente no boot do container (`AUTO_START_SESSIONS=true`).
 
+**Webhooks e SSRF (2026-11-24)**: o openwa tem guarda SSRF própria que bloqueia
+webhooks para endereços privados/loopback — inclusive `172.17.0.1` (o host visto
+de dentro do container). Liberado via `SSRF_ALLOWED_HOSTS=172.17.0.1` no env do
+serviço. Em uso: ponte **wa-ia-bridge** (`~/wa-ia-bridge/`, systemd user
+`wa-ia-bridge.service`, porta 8790) — macro `!ia <pergunta>` no chat "Eu Mesmo"
+(`127350243086471@lid`) dispara webhook (`message.received`+`message.sent`,
+filtrado por `chatId`+`fromMe`), consulta o Open WebUI (modelo GLM-5.3-Flash) e
+responde no mesmo chat como `🤖 *resposta em negrito*` — a conversa vive num
+chat real do Open WebUI ("WhatsApp 🤖", id persistido no config da ponte).
+Segundo webhook (`d56a7ec1`, todos os chats, só `fromMe`) atende o `!resume`
+(histórico do dia → transcrição → `📋 *resumo*` no próprio chat) e o `!ia`
+nos DEMAIS chats: contexto = todas as mensagens de hoje daquele chat
+(efêmero, nada gravado no Open WebUI) — no chat "Eu Mesmo" o `!ia` segue na
+conversa persistente. ATENÇÃO: em chats com outras pessoas, o comando `!ia`/
+`!resume` digitado e a resposta da IA ficam visíveis para todos do chat.
+Dedup por id de mensagem na ponte (o chat "Eu Mesmo" cai nos dois webhooks).
+**Formatação**: as respostas da IA passam por conversor markdown→WhatsApp
+(`md_to_wa` na ponte: `**x**`→`*x*`, `# título`→`*título*`, tabelas→lista,
+`[t](url)`→`t: url`, bullets `* `→`- `) e os system prompts já exigem o
+formato WhatsApp (`*negrito*`, `_itálico_`, listas com `-`, sem markdown).
+
 ### 9router — Proxy de roteamento para providers cloud de LLM
 
 - **Imagem**: `decolua/9router:0.5.95` (pinada)
@@ -425,7 +446,13 @@ PY
   (segundos, irrelevante no turbo de 8 passos).
 
 **Modelos** (fonte da verdade: `models/comfyui/`, montado em
-`/root/ComfyUI/models`; guia de instalação: `models/MODELS_INSTALL.md`):
+`/root/ComfyUI/models`; guia de instalação: `models/MODELS_INSTALL.md`).
+**2026-11-24**: `models/comfyui/` é um **symlink → `/run/media/jocic/XRAYLAB/comfyui`**
+(119 GB movidos do NVMe p/ o SSD XRAYLAB `/dev/sdb` p/ liberar espaço — o docker
+resolve o symlink no start do container; instalar modelo novo = gravar em
+`/run/media/jocic/XRAYLAB/comfyui/`). ATENÇÃO: o XRAYLAB era automount do
+udisks — fixar no `/etc/fstab` (UUID `2281ecf6-7148-4ca0-ac7e-2836474cf592`,
+`nofail`) para o ComfyUI não subir sem modelos no reboot:
 
 | Papel | Arquivo | Tamanho |
 |-------|---------|---------|
