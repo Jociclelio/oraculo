@@ -208,31 +208,46 @@ services:
       - ./mcp-data/npm-cache:/tmp/npm-cache
 
   # =========================================================
-  # mcp-comfyui — ComfyUI MCP Server (joenorton) como tool server
+  # mcp-comfyui — MCP OFICIAL da Comfy-Org (comfy-mcp) como tool server
   # =========================================================
-  # Tools curadas p/ os modelos do Open WebUI (substitui o esquema
-  # confuso do ComfyUIWorkflow nativo): generate_image / edit_image com
-  # schema tipado derivado dos placeholders PARAM_* em
-  # comfyui/mcp-workflows/. Defaults em mcp/comfyui-mcp-server/config.json.
-  #network_mode: host pq o ComfyUI (gpu-shim) escuta só em 127.0.0.1:8188.
+  # comfy-mcp (Comfy-Org, PyPI) é stdio-only e é um wrapper fino sobre o
+  # comfy-cli; o supergateway faz a ponte stdio → Streamable HTTP
+  # (mesmo padrão do mcp-memory). Manteve a MESMA porta/URL do servidor
+  # anterior (joenorton + patch oraculo, preservado em
+  # mcp/comfyui-mcp-server/ p/ rollback) — o registro na chave
+  # tool_server.connections do webui.db não precisa mudar (o banco tem
+  # precedência sobre env, regra 6).
+  # network_mode: host pq o comfy-cli precisa alcançar o gpu-shim
+  # (127.0.0.1:8188) e o bind é no loopback.
   # MCP Streamable HTTP: http://localhost:8933/mcp
-  # Detalhes do build/patch: mcp/comfyui-mcp-server/Dockerfile
   # =========================================================
   mcp-comfyui:
-    build: ./mcp/comfyui-mcp-server
+    build: ./mcp/comfy-mcp
     image: mcp-comfyui:latest
     container_name: mcp-comfyui
     restart: unless-stopped
+    user: "1000:1000"
     network_mode: host
     environment:
       # gpu-shim (NUNCA :8189 direto — a liberação de VRAM não roda, regra 8)
-      - COMFYUI_URL=http://127.0.0.1:8188
-      - COMFY_MCP_WORKFLOW_DIR=/workflows
-      - MCP_HOST=127.0.0.1
-      - MCP_PORT=8933
+      - COMFY_LOCAL_URL=http://127.0.0.1:8188
+      - COMFY_NO_TELEMETRY=1
+      - DO_NOT_TRACK=1
     volumes:
+      - ./data/comfy-mcp:/data
       - ./comfyui/mcp-workflows:/workflows:ro
-      - ./mcp/comfyui-mcp-server/config.json:/root/.config/comfy-mcp/config.json
+      # templates PARAM_* copiados p/ cá no start (rw — set_workflow_slot
+      # edita o arquivo; os originais do repo ficam intocados)
+      - ./data/comfy-mcp/workflows:/workspace/workflows
+      # output/input do Comfyui real nos caminhos que o comfy-cli lê
+      - /tmp/oraculo-comfyui/output:/workspace/ComfyUI/output
+      - /tmp/oraculo-comfyui/input:/workspace/ComfyUI/input
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8933/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   # =========================================================
   # 9router — Proxy de roteamento para providers cloud de LLM

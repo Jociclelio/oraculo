@@ -595,12 +595,14 @@ stdio→Streamable HTTP do `@modelcontextprotocol/server-memory`; grafo em
 `mcp-data/memory.json`, **compartilhado com o memory do opencode** —
 `MEMORY_FILE_PATH` aponta para esse caminho) · `comfyui` (`:8188`,
 yanwk/comfyui-boot pinado; Qwen-Image 2.1 Turbo int8, geração + edição) ·
-`mcp-comfyui` (`:8933/mcp`, build local em `mcp/comfyui-mcp-server` — joenorton
-pinado + patch oraculo; tools `generate_image`/`edit_image` com schema tipado
-derivado dos placeholders `PARAM_*` em `comfyui/mcp-workflows/`;
-**substituiu a integração nativa ComfyUI do Open WebUI em 2026-11-09** —
-`image_generation.enable`/`images.edit.enable` desligados no `webui.db`,
-receita preservada p/ rollback; hit no gpu-shim `:8188`, regra 8 intacta).
+`mcp-comfyui` (`:8933/mcp`, **MCP oficial da Comfy-Org** — `comfy-mcp` +
+`comfy-cli` pinados, build local em `mcp/comfy-mcp/`; stdio→HTTP via
+supergateway, mesma porta/URL do antigo joenorton p/ não tocar no
+`webui.db`, rollback em `mcp/comfyui-mcp-server/`; fluxo do agente:
+`list_workflow_slots` → `set_workflow_slot` → `run_workflow` →
+`fetch_outputs` sobre os templates `*.ui.json` copiados p/
+`data/comfy-mcp/workflows/` — os `*.json` API-format com `PARAM_*` são só
+referência; hit no gpu-shim `:8188` via `COMFY_LOCAL_URL`, regra 8 intacta).
 Detalhes: `DOCKER.md`.
 
 > **Estado no repo (2026-10-14)**: os serviços do compose não usam mais

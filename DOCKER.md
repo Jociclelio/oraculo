@@ -229,58 +229,71 @@ seja, um único grafo compartilhado entre os dois clientes.
 > `root:root` e o opencode (uid 1000) não conseguia escrever — daí o
 > `user: "1000:1000"` com cache do npm em diretório do próprio usuário.
 
-### mcp-comfyui — ComfyUI MCP (tools de imagem p/ os modelos)
+### mcp-comfyui — MCP OFICIAL da Comfy-Org (comfy-mcp) p/ os modelos
 
-- **Imagem**: `mcp-comfyui:latest` (build local — `./mcp/comfyui-mcp-server/`)
-- **Container**: `mcp-comfyui` (`network_mode: host`)
+- **Imagem**: `mcp-comfyui:latest` (build local — `./mcp/comfy-mcp/`)
+- **Container**: `mcp-comfyui` (`network_mode: host`, `user: "1000:1000"`)
 - **Porta**: `127.0.0.1:8933`
 - **MCP Streamable HTTP**: `http://localhost:8933/mcp`
-- **Upstream**: `joenorton/comfyui-mcp-server` pinado em
-  `e0101b2312f30501664dabe4a74c1283c4268eb8` + `patches/oraculo.patch`
-  (ver Dockerfile para os 5 hunks: refs de edição opcionais, host/porta
-  via env, polling 300 s, skip de `.meta.json` no loader, previews em JPEG)
+- **Upstream**: `comfy-mcp==0.11.0` (Comfy-Org, PyPI) + `comfy-cli==1.29.0`
+  (piso ≥ 1.14.0 exigido em runtime) + supergateway 4.1.0 (ponte
+  **stdio → Streamable HTTP**, mesmo padrão do `mcp-memory`)
+- **Rollback**: servidor anterior (joenorton + patch oraculo, tools curadas
+  `generate_image`/`edit_image`) preservado em `./mcp/comfyui-mcp-server/` —
+  troque o `build:` do serviço de volta p/ esse dir e `docker compose build mcp-comfyui`
 
-Substituiu (2026-11-09) a integração nativa do Open WebUI (`ComfyUIWorkflow`
-no `webui.db`), cujos params de workflow vazavam na interface das tools e
-confundiam os modelos. O servidor descobre workflows de
-`comfyui/mcp-workflows/` (bind `:ro`) e deriva o **schema tipado da tool dos
-placeholders `PARAM_*`** nos inputs do JSON:
+Substituiu (2026-12-01) o mcp-comfyui do joenorton. Diferença-chave: em vez
+de 2 tools curadas com schema PARAM_*, expõe as **41 tools do comfy-mcp** —
+o agente orquestra com `list_workflow_slots` → `set_workflow_slot` →
+`run_workflow` → `fetch_outputs` (o Note dentro do template descreve o fluxo).
 
-| Tool | Params (obrigatório em **negrito**) | Workflow |
-|------|--------------------------------------|----------|
-| `generate_image` | **prompt**, width, height, negative_prompt, seed, steps | `generate_image.json` (t2i) |
-| `edit_image` | **image**, **prompt**, negative_prompt, seed, steps, image_ref_2..10 | `edit_image.json` (edição) |
+- **Templates**: `comfyui/mcp-workflows/*.json` são API-format (só
+  referência/rollback — os placeholders `PARAM_*` NÃO podem rodar). A versão
+  que o agente usa é **`*.ui.json` (frontend-format)**, gerada pelo conversor
+  `python3 comfyui/mcp-workflows/convert_api_to_ui.py` (consulta o
+  object_info live; widgets_values em forma de dict nomeado). O entrypoint
+  copia tudo de `/workflows/` (`:ro`) p/ `/workspace/workflows/` (rw) a cada
+  start — `set_workflow_slot` edita a CÓPIA, o repo fica intocado.
+- **Por que defaults tipados**: o guard anti-corrupção do comfy-mcp
+  recusa escrever em slot cujo valor atual contradiz o tipo declarado —
+  string `PARAM_INT_WIDTH` num slot INT era recusado (`refusing to set ...`).
+  Por isso os `.ui.json` carregam defaults reais (1024x1024, steps 8,
+  seed 0, `""`), nunca placeholders.
+- **Fluxo do agente**: `list_workflow_slots(/workspace/workflows/<x>.ui.json)`
+  → `set_workflow_slot` (ex.: `6.prompt`, `5.width`, `7.seed`) →
+  `run_workflow(wait=true, timeout_seconds>=300 — wake frio do gpu-shim)` →
+  `fetch_outputs(prompt_id, out_dir='/workspace/outputs')`.
+  Outputs caem em `/tmp/oraculo-comfyui/output/oraculo/` (bind do ComfyUI real).
+- **Alvo**: `COMFY_LOCAL_URL=http://127.0.0.1:8188` (gpu-shim, NUNCA `:8189`
+  — a liberação de VRAM do LLM é do shim, regra 8). `system_stats`/`free_memory`
+  não levam `--host`: o `COMFY_LOCAL_URL` é o que reponta o comfy-cli inteiro.
+- **Workspace do comfy-cli**: mínimo/sentinelas (`/workspace/ComfyUI/`) —
+  `comfy set-default` exige ≥4 markers (`main.py comfy nodes.py comfy_extras
+  comfy_api`); arquivos VAZIOS de propósito: `launch/update/stop` do comfy-mcp
+  falham em vez de subir um ComfyUI fantasma dentro do container MCP (o ciclo
+  de vida é do container `comfyui`).
+- **Telemetria off**: `COMFY_NO_TELEMETRY=1` + `DO_NOT_TRACK=1`.
+- **Conexão no Open WebUI**: inalterada — mesma chave
+  `tool_server.connections` (`http://localhost:8933/mcp`, sem auth); a porta
+  foi mantida de propósito p/ o `webui.db` não precisar de toque (regra 6).
 
-- **Defaults** (`mcp/comfyui-mcp-server/config.json` →
-  `/root/.config/comfy-mcp/config.json`): 1024x1024, 8 steps,
-  `negative_prompt ""`, `image_ref_2..10 = "placeholder.png"`. Precedência:
-  por-chamada > `set_defaults` (runtime) > config file > env > hardcoded.
-- **Upload para edição**: o servidor não tem tool de upload — o arquivo tem
-  de existir no `input/` do ComfyUI (`/tmp/oraculo-comfyui/input`). O agente
-  faz via open-terminal: `curl -s -F "image=@arquivo.png"
-  http://localhost:8188/upload/image` e usa o `"name"` da resposta. Isso
-  está escrito na **descrição da tool** (o `.meta.json` ao lado do workflow
-  vira a description do schema — patch oraculo).
-- **Editação multi-referência**: `image` é o canvas; `image_ref_2..10`
-  (opcionais, default `placeholder.png` — set estendido no patch) entram no
-  prompt como `<image2>`..`<image10>`. **Seed**: nunca reutilizar a da
-  geração original (artefatos — ver nota na seção comfyui).
-- **Regra 8 intacta**: `COMFYUI_URL=http://127.0.0.1:8188` (gpu-shim, NUNCA
-  `:8189`) — o POST `/prompt` do MCP chega sem `Origin` e dispara a
-  liberação de VRAM do LLM antes de gerar, igual aos scripts.
-- **Conexão no Open WebUI**: registrada na chave `tool_server.connections`
-  do `webui.db` como `comfyui` (`http://localhost:8933/mcp`, sem auth) —
-  ver seção "Conexões MCP".
+> **Gotchas 2026-12-01**: (1) `comfy workflow` (slots) só aceita
+> frontend-format — API-format dá `workflow_not_frontend_format`; (2) bind
+> mounts que não existem no host são criados pelo docker como **root** —
+> `data/comfy-mcp/workflows/` quebrou o `cp` do entrypoint (uid 1000); crie
+> o diretório com o usuário certo antes do `up`; (3) o `server_info` reporta
+> `server.running: false` mesmo com o ComfyUI de pé — ele só enxerga servidor
+> lançado PELO comfy-cli; o teste de verdade é `system_stats`.
 
-> **Previews em JPEG (patch hunk 5, 2026-11-09)**: `view_image` e o inline
-> preview de `generate_image` (`return_inline_preview`) devolvem **JPEG**,
-> não WebP. O llama.cpp (mtmd/stb_image) não decodifica WebP — a imagem
-> voltava no request seguinte como tool result e derrubava o stream com 400
+> **Previews em JPEG (regra herdada do patch hunk 5 do servidor antigo,
+> 2026-11-09 — continua valendo p/ qualquer tool MCP que devolva imagem)**:
+> `view_image` e inline previews devem devolver **JPEG/PNG**, nunca WebP.
+> O llama.cpp (mtmd/stb_image) não decodifica WebP — a imagem voltava no
+> request seguinte como tool result e derrubava o stream com 400
 > `Failed to load image or audio file` (`failed to decode webp buffer`), ou
 > segfault (exit 139) no fork bonsai-ada → pi mostrava
-> `Stream ended without finish_reason`. Alpha é achatado em branco e a
-> escada de quality é mantida. Qualquer tool MCP nova que devolva imagem
-> ao modelo deve seguir a mesma regra (PNG/JPEG apenas).
+> `Stream ended without finish_reason`. O comfy-mcp oficial salva PNG
+> (SaveImage) — compatível.
 
 > **Rollback da integração nativa**: ela não foi removida, só desligada —
 > `image_generation.enable=false` e `images.edit.enable=false` no
