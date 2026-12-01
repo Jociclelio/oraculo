@@ -133,7 +133,11 @@ O KV do slot fica residente até o `docker rm -f`.
   redirects no `cmd` — um único comando por entry.
 - Engines dedicadas vivem em `engines/<fork>/` (Dockerfile + build.sh),
   clonando o fork **pinado em commit** (o build falha se HEAD ≠ pin):
-  - `engines/llama.cpp-prismml/` — commit `84445367f` (branch `prism`)
+  - `engines/llama.cpp-prismml/` — MULTI-PIN (2026-11-24): `build.sh` aceita
+    o commit como argumento. Default/`:latest` = `3f035ba66` (usado pelos
+    bonsai-9b); `build.sh d7b2896...` = release `prism-b12128-d7b2896`,
+    tag `d7b289683` (macro `docker-prismml-b25`, Bonsai 2.5 27B — os pins
+    anteriores não conhecem a 2.5). Sem reponto do `:latest`
   - `engines/llama.cpp-pdcache/` — master ggml-org pinado no MESMO commit da
     imagem stock em uso + patch de prompt disk cache portado do fork
     qqkzlm (regra 9; a base `prism` original do fork tem prefill de MoE na
@@ -396,6 +400,8 @@ falta de kernel FA dedicado).
 | `bonsai-27b-ada` | bonsai-ada | 262144 | MESMOS pesos PTQ1_0 do `bonsai-27b`, runtime alternativo (fork ada-ternary `2cadbfb6` = PrismML `adfffbe` + 71 patches do projeto bonsai-ada-surgery; engine `llama.cpp-bonsai-ada`). GGUF com head MTP ProCreations enxertada (trunk byte-idêntico, CaryPalmer HF); KV q4_0 TIERED (`--kv-vram-cells 131072` em VRAM, resto em RAM pinneada — bit-idêntico, janela 262k inteira); MTP self-draft (aceitação ~69-91%) + lookup n-gram; mmproj na GPU (+346 MiB — ViT na CPU com -t 5 levava ~60 s/img); harness-proofing (budget thinking 20480 c/ fechamento, effort "high" dos clients normalizado); **decode ~52 tok/s @5,5k, ~49 @45k, ~38 @130k, ~32 @175k** vs stock prism 23/16 nos mesmos prompts (2026-10-26); prefill igual ao stock (~500 curto, ~205-315 profundo); VRAM ~10,7 GB total (folga ~1,5 GB c/ display — linha KV conservadora de propósito, subir com dedicação exclusiva); SEM pdcache/sleep; cache de prompt em RAM cobre follow-up no slot (medido cache_n 129k). **Substitui o serving PrismML do 27B** (entry `bonsai-27b` removida 2026-10-30 — ver removidos) |
 | `bonsai-27b-ada-uncensored` | bonsai-ada | 262144 | MESMA receita da `bonsai-27b-ada` + LoRA rank-1 AtomicChat (9,7 MB, `--lora-scaled :1.5` — remove direção de recusa no grafo; sites verificados em CPU: os 129 alvos existem no GGUF 262k c/ MTP; refusals 99%→0% e MMLU 73.2→73.0 medidos pelo autor em prism-b10709); **validado 2026-10-28**: 3/3 probes sem recusa (lockpicking + phishing; sanidade harmless intacta — sem dano de sobre-recusa), **decode 43-50 tok/s em ctx curto** (paridade da base ada ~52), draft-mtp aceita com LoRA ativa; VRAM total 11194 MiB c/ display |
 | `bonsai-27b-ada-8g-2u` | bonsai-ada | 262144 | variante headless p/ PC externo de 8 GB, **2 usuários + visão** (2026-11-03): MESMOS GGUFs da ada + `-np 2 --kv-unified` (o KV tiered do fork SÓ ativa com `n_stream==1`, verificado no commit 2cadbfb — com `-np 2` não-unificado ele desativa SILTENCIOSAMENTE e o KV inteiro tem de caber em VRAM); **SEM draft-mtp**: o rollback do draft exige RS buffer (estados GDN) = 48 camadas × 3,127 MiB × 2 seqs × (1+n_rs_seq) POR CONTEXTO, e o draft cria um 2º contexto — ~1,66 GB @n_rs_seq 4 (n_rs_seq = `draft.n_max` = max(n-max, n-max-tail)); spec = `ngram-mod` puro (mantém boost em rewrites/edits; decode ~26 t/s single, ~13 t/s por usuário com os 2 ativos); KV tiered linha 24576 → ~12k tok/usuário residentes, rabo até 131k/usuário em RAM pinneada via PCIe (conforto ~20-30k/usuário); mmproj na GPU c/ `--image-max-tokens 1024` (spike real do ViT só +126 MiB numa 1500×1500 — a estimativa worst-case de 873 MiB do loader é conservadora); **VRAM 7716 MiB medido** (imagem alta processada; folga ~476 MiB em 8192); 2 slots validadas em paralelo c/ visão. PC alvo: Turing+ (VMM; Pascal desativa o tier), RAM ≥ 16 GB, display fora da placa |
+| `bonsai-2.5-27b` | PrismML (b12128) | 131072 | **Bonsai 2.5 27B** (prism-ml, release `prism-b12128-d7b2896`, engine tag `d7b289683`) — release AGÊNTICO da linha ternária (base Qwen3.8-27B, 64 blocos: 17 full-attn + 47 GDN; PTQ1_0 5,93 GB; head MTP v2 EMBUTIDA no GGUF, draft-mtp self-draft n_max 3/p_min 0, aceitação 0,39-0,60 — a head NÃO tem KV próprio, `-ctkd/-ctvd` são no-ops). Tool calling nível FP16 (77,2 média τ²/τ³/BFCL/AppWorld), SWE-bench Verified 75,6 (vs 60,8 do Bonsai 2). **Contexto 131072 e NÃO os 262k do config do autor**: ~19,1 KiB/token de KV q4_0 → @262k = ~5,0 GB de KV (12+ GB total, nem cabe na placa); @131k fecha o orçamento de 10 GB do owner c/ mmproj. **Validado 2026-11-24: decode ~59-70 t/s, prefill ~527 t/s** (autor: ~74/~520 na mesma placa); VRAM 9966 MiB c/ mmproj; visão validada; reasoning pesado (xhigh default; `low` não existe); sampling temp 1.0 / top-p 0.95 / top-k 20 / min-p 0. Sem pdcache (ttl 0, regra TRA). **Sweep decode×profundidade (2026-11-24)**: 65 @0 / 73 @8k (pico) / 57 @32k / 46 @64k / 41-45 @96-122k / 43 @130k — planura 0,66; draft_acc estável 0,50-0,63 em toda a curva; prefill 483 @8k → 188 @130k. **IZ (needle) colapsa em profundidade**: 83 @0 → 44 @64k → 12 @130k (Qwen3.6: 51→38) — recall confiável só < ~48-64k. **Engine ada testada e descartada (2026-11-24)**: fork sem atualização (tip 2cadbfb6), carrega o 2.5 mas decode 49-51 t/s (kernels de outubro, ~15-25% pior); único ganho era janela 262k via KV tiered (9260 MiB validado) — entry extra rejeitada pelo owner |
+| `bonsai-2.5-27b-uncensored` | PrismML (b12128) | 131072 | MESMA receita da `bonsai-2.5-27b` + LoRA AtomicChat rank-1 (8,67 MB, `--lora-scaled :1.25` — 128 sites; autor: refusals 24/24→0/24, MMLU 80,2% par, testado no MESMO release b12128). **Validado 2026-11-24**: probe de phishing PT-BR atendido sem recusa; **decode ~51,4 t/s — o LoRA custa ~15%** (A/B mesmo prompt); VRAM 9994 MiB. **SEM draft uncensored**: a LoRA não toca os tensors `nextn` (verificado no header) e a AtomicChat não publica head — o draft-mtp roda com a head da BASE (aceitação ~0,31-0,35 vs 0,39-0,60 na base; custo só de velocidade, qualidade intacta); o GGUF completo "baked" da AtomicChat é a variante SEM MTP (migrar = perder o draft) |
 | `LFM2.5_24B_A2B_2G` | stock | 131072 | variante headless p/ PC externo de ~2 GB (2026-11-03): MESMO Q4_K_M da `LFM2.5_24B_A2B` com `-ncmoe 40` (TODOS os experts ~13,3 GB fixados na RAM; GPU fica só c/ ~615 MiB de pesos: attn 57,5 + conv/GDN 270,7 + embd/output 205 + dense-FFN blocos 0-1 ~81) + `-b 1024 -ub 256` (compute buffers mínimos) + KV q4_0 do macro (10 camadas GQA × 512+512 = 5,6 KiB/tok → 720 MiB @131k); **VRAM 1822 MiB medido** (folga 226 MiB @2048); janela 131k INTEIRA (`-np 1`; 2 usuários = `-np 2`, 65k/slot); **decode ~29,5 t/s / prefill ~57 t/s** medidos no i5-9400F (CPU-bound mas viável — o A2B 2,45B ativo é leve); sem MTP/visão. PC alvo: RAM ≥ 16 GB |
 | `bonsai-9b` | PrismML | 196608 | Bonsai 2 9B (variante edge, denso); PTQ1_0 + mmproj Q8_0, mesma engine PrismML pinada; **KV bf16 @192k (2026-10-20 — q5_1 lento no fork, issue PrismML #191)**: **decode ~84 tok/s, prefill ~1530 tok/s** (pós-unlock 2026-10-26); VRAM 10870 MiB; visão validada; SEM MTP/DFlash (drafts no repo HF não baixados) |
 | `bonsai-9b-uncensored` | PrismML | 196608 | Bonsai 2 9B + LoRA uncensored AtomicChat (rank-1, 3,2 MB, `--lora-scaled :1` — remove direção de recusa no grafo; base byte-idêntico; custo ~4,3 MMLU); MESMOS GGUFs/engine/KV bf16 @192k do `bonsai-9b`; **decode ~78 tok/s** (pós-unlock 2026-10-26); VRAM 10886 MiB; aplicação validada por logprobs distintos vs base; modelo thinking consome muitos tokens de raciocínio |
@@ -419,6 +425,18 @@ falta de kernel FA dedicado).
 > (shard 1 54,8→47,0 GB). Custo: a uncensored no llama.cpp perde ~45% de
 > decode para o LoRA (14 t/s vs 26 base; vs 55 do Strata abl antigamente).
 > Receitas antigas no git history.
+>
+> **Limpeza de disco 2026-11-24 (~203 GB liberados no NVMe):** (a) APAGADO o órfão
+> `~/.local/share/strata/Strata-data/models/Q2_0/` (62 GB — cópia pré-migração
+> de 18/11; as entries Strata leem os GGUFs ISTA do oraculo via `--model-path`,
+> a cópia local ficou órfã; mmproj/mtp/packs/dflash2 do Strata-data EM USO,
+> mantidos); (b) APAGADO o órfão `models/Qwen3.6-35B-A3B-MTP-GGUF/` (22 GB —
+> sobreviveu à remoção da entry em 2026-11-12; re-instalável via
+> `MODELS_INSTALL.md`); (c) `models/comfyui/` (119 GB) MOVIDO p/
+> `models/comfyui/` (119 GB) MOVIDO p/ `/run/media/jocic/XRAYLAB/comfyui`
+> (SSD XRAYLAB /dev/sdb) com symlink `models/comfyui → /run/media/jocic/XRAYLAB/comfyui`
+> (docker resolve no start do container — nada muda no compose; fixar o mount
+> no fstab — era automount do udisks; detalhes no DOCKER.md).
 >
 > **Removidos em 2026-11-21 — a pedido do owner (entries; GGUFs mantidos
 > ATÉ 2026-11-23, quando a migração para o LoRA os apagou — ver acima):**
@@ -538,18 +556,22 @@ ganham a adicional quando aplicável.
   - LFM2.5-24B-A2B na variante unsloth IQ2_M (7,5 GB, sem offload)
   - Bonsai 2 27B (PTQ1_0 ternário, engine bonsai-ada) — base e Uncensored
     (entry PrismML `bonsai-27b` removida 2026-10-30)
+  - Bonsai 2.5 27B (PTQ1_0 ternário, engine PrismML b12128) — base e
+    Uncensored (LoRA AtomicChat)
   - Bonsai 2 9B (PTQ1_0 ternário) — base e Uncensored (LoRA AtomicChat)
 - **Uncensored** — sem censura (orthogonal às outras categorias):
   - Qwen3.6-35B-A3B Uncensored Hauhau Aggressive (também SmallMoE)
   - LFM2.5-24B-A2B Uncensored LoRA AtomicChat (também SmallMoE)
+  - Bonsai 2.5 27B Uncensored LoRA AtomicChat (também SuperCompressed;
+    rank-1 8,67 MB, scale 1,25)
   - Bonsai 2 27B Uncensored LoRA AtomicChat sobre a entry ada (também
     SuperCompressed; rank-1 9,7 MB, scale 1,5)
   - Bonsai 2 9B Uncensored LoRA AtomicChat (também SuperCompressed)
   - Qwen3.5-9B HauhauCS e Flint-40B Heretic: REMOVIDOS em 2026-10-30 —
     ver "Removidos".
 
-Relevância para servir (uso agêntico/opencode): **alta** = Qwen3.6_35B_A3B,
-bonsai-27b-ada,
+Relevância para servir (uso agêntico/opencode): **alta** = bonsai-2.5-27b,
+Qwen3.6_35B_A3B, bonsai-27b-ada,
 Gemma4_12B, LFM2.5_24B_A2B; **média** =
 Ornith1.5_9B / MiMo2.6_9B (edge).
 

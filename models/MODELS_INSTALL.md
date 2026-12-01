@@ -132,6 +132,88 @@ entry (e descarrega após `ttl: 300` s ocioso).
 
 ---
 
+## Bonsai 2.5 27B (entries `bonsai-2.5-27b` / `bonsai-2.5-27b-uncensored`, 2026-11-24)
+
+Release agêntico da linha ternária (base Qwen3.8-27B, 64 blocos híbridos
+~75% GDN-linear / ~25% full-attn — 17 blocos com KV, a cada 4). PTQ1_0
+1,76 bpw = 5,93 GB; a variante `-mtp` embute a head MTP v2 (blk.64, SEM
+KV próprio — draft-mtp self-draft, regra 5). Tool calling nível FP16
+(média 77,2 em τ²/τ³/BFCL v3/v4/AppWorld) e agentic coding a 90% do FP16
+(SWE-bench Verified 75,6 vs 60,8 do Bonsai 2). Origem
+`prism-ml/Ternary-Bonsai-2.5-27B-GGUF`:
+
+```bash
+hf download prism-ml/Ternary-Bonsai-2.5-27B-GGUF \
+  Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf \
+  Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf \
+  --local-dir models/Ternary-Bonsai-2.5-27B-gguf
+
+# LoRA uncensored (AtomicChat) — rank-1, 8,67 MB, 128 sites:
+hf download AtomicChat/Ternary-Bonsai-2.5-27B-Uncensored-LoRA-GGUF \
+  Ternary-Bonsai-2.5-27B-Uncensored-LoRA.gguf \
+  --local-dir models/Ternary-Bonsai-2.5-27B-Uncensored-LoRA
+```
+
+| Arquivo | Tamanho | Uso |
+|---------|---------|-----|
+| `Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf` | ~6,23 GB | entries `bonsai-2.5-27b` e `_uncensored` |
+| `Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf` | ~629 MB | visão (torre 0,47B, opcional no card) |
+| `Ternary-Bonsai-2.5-27B-Uncensored-LoRA.gguf` | 8,67 MB | `--lora-scaled :1.25` na entry `_uncensored` |
+
+> ⚠️ **Engine: o release `prism-b12128-d7b2896` do fork** (os pins antigos
+> `84445367f`/`3f035ba66` não conhecem a 2.5). O `build.sh` da engine
+> aceita o commit como argumento e NÃO reponta `:latest` (o bonsai-9b
+> continua no pin validado dele): `./engines/llama.cpp-prismml/build.sh
+> d7b28968306207fd176e7ff10796ccb6be607865` → imagem
+> `llama.cpp-prismml:d7b289683` (macro `docker-prismml-b25`).
+> Sanity: `llama-server --version` = `0.7.0-dev (build 1, commit d7b2896)`.
+
+> ⚠️ **Contexto 131072, NÃO os 262k do config do autor**: 17 blocos
+> full-attn × 4 KV heads × 256 = ~19,1 KiB/token em q4_0 → @262k o KV dá
+> ~5,0 GB (12+ GB no total, nem na placa inteira). @131k: processo
+> 9966-9994 MiB — o orçamento de 10 GB do owner fecha com mmproj na GPU.
+
+> **Validado 2026-11-24** (3060 12 GB, display ativo): decode ~59-70 t/s
+> base / ~51 t/s com o LoRA (~15% de custo; A/B mesmo prompt), prefill
+> ~527 t/s @1,6k (autor mediu ~74/~520 na mesma placa), aceitação draft
+> 0,39-0,60, visão validada (formas/cores/posições PT-BR), probe de
+> phishing PT-BR atendido sem recusa na uncensored. Sampling thinking do
+> card: temp 1.0 / top-p 0.95 / top-k 20 / min-p 0 (passar `--min-p 0`
+  explicitamente — o default do llama.cpp é 0.05). `xhigh` é o esforço
+> default; `medium` encurta; `low` não existe (comporta-se como xhigh).
+> Modelo reasoning pesado — orçar `max_tokens` generoso.
+
+> **Sweep decode×profundidade 2026-11-24** (`benchmarks/sweep_ctx.py`,
+> temp 0, `results/ctxsweep/bonsai-2.5-27b__ctxsweep.json`): decode
+> 65 @0 / **73 @8k (pico)** / 57 @32k / 46 @64k / 41-45 @96-122k /
+> 43 @130k — planura 130k/0 = **0,66**; `draft_acc` estável 0,50-0,63 em
+> toda a curva (o MTP não degrada com contexto); prefill 483 @8k →
+> 369 @32k → 267 @64k → 188 @130k. **ATENÇÃO IZ (needle)**: 83 @0 →
+> 78 @32k → 44 @64k → 12 @130k — a recuperação em contexto profundo
+> degrada forte a partir de ~64k (Qwen3.6 na mesma bateria: 51→38).
+> Usar < ~48-64k para recall confiável; a janela grande serve histórico
+> agêntico, não needle-in-haystack.
+
+> **Engine ada testada e descartada (2026-11-24)**: o fork
+> `llama.cpp-ada-ternary` não tem atualização (tip segue `2cadbfb6`). A
+> engine ada carrega o 2.5 (draft MTP v2 aceita, 0,55-0,62) mas decode
+> ~15-25% pior (49-51 t/s — kernels PTQ1_0 de outubro, sem as
+> otimizações do release b12128). Único ganho: KV tiered com a janela
+> 262k inteira em 9260 MiB (`--kv-vram-cells 131072` + rabo pinneado) —
+> entry extra rejeitada pelo owner (IZ já colapsa >64k; past the line o
+> decode degrada via PCIe). Receita do teste no git history.
+
+> **SEM draft uncensored**: a LoRA (64 `ffn_down` + 48 `ssm_out` + 16
+> `attn_output`) não toca os tensors `nextn` (blk.64, verificado no
+> header do adapter) e a AtomicChat não publica head; o GGUF completo
+> "baked" deles (`Ternary-Bonsai-2.5-27B-Uncensored-PTQ1_0`) é a variante
+> SEM MTP — migrar para ele = perder o draft. Na entry `_uncensored` o
+> draft-mtp roda com a head da BASE: aceitação ~0,31-0,35 (vs 0,39-0,60
+> na base). Custo só de velocidade — a qualidade é intacta (o target com
+> LoRA verifica todos os tokens do draft). **A/B MTP on/off medido
+> 2026-11-24: COM draft 51,4 t/s vs SEM 41,3-42,6 t/s (+20-24%),
+> prefill ~par — manter o draft ligado mesmo com a aceitação caída.**
+
 ## Bonsai 2 27B (GGUFs ternários — engine PrismML)
 
 Os GGUFs do **Bonsai 2 27B** (PrismML) vivem em

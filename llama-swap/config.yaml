@@ -94,6 +94,24 @@ macros:
   # mesmo problema no q5_1 (issue PrismML #191); entries bonsai: q4_0 nos
   # 27B (desde 2026-10-20), f16 nos 9B (medido — teto de performance lá).
 
+  # Macro PrismML release Bonsai 2.5 — imagem local tag d7b289683 (fork
+  # PrismML-Eng/llama.cpp branch `prism`, commit pinado d7b2896 = release
+  # prism-b12128, que introduz o suporte ao Bonsai 2.5: arch qwen3.8-27B
+  # híbrida + head MTP v2 + kernels PTQ1_0 novos). NÃO reponta :latest —
+  # o macro docker-prismml (usado pelos bonsai-9b) continua no pin
+  # 3f035ba66 validado. Mesma receita base do docker-prismml.
+  "docker-prismml-b25": >
+    docker run --rm --name ls-${MODEL_ID} --gpus all
+    --cpuset-cpus=0-15
+    --entrypoint /usr/local/bin/llama-server
+    -p 127.0.0.1:${PORT}:8080
+    -v ./models:/models
+    llama.cpp-prismml:d7b289683
+    --host 0.0.0.0 --port 8080
+    -fa on --jinja -np 1 -t 5
+    -ctk q4_0 -ctv q4_0
+    --cache-reuse 256 --cache-ram 2048
+
   # Macro bonsai-ada — imagem local llama.cpp-bonsai-ada
   # (engines/llama.cpp-bonsai-ada/: fork llama.cpp-ada-ternary branch
   # `bonsai-q8-product`, commit pinado 2cadbfb6 = PrismML adfffbe + a pilha
@@ -472,6 +490,109 @@ models:
       --reasoning-budget 20480
       --reasoning-budget-message "Now produce the complete answer."
       --ctx-checkpoints 16
+    cmdStop: ${docker-stop}
+    ttl: 0
+
+  # ---------------------------------------------------------------------
+  # Bonsai 2.5 27B (PrismML fork, release prism-b12128) — agentic release
+  # da linha ternária (base Qwen3.8-27B, 64 blocos híbridos ~75% linear /
+  # ~25% full-attn, PTQ1_0 1,76 bpw = 5,93 GB). Diferenças para o Bonsai 2:
+  # tool calling nível FP16 (média 77,2 nos 5 benchmarks τ²/τ³/BFCL/AppWorld),
+  # agentic coding 90% do FP16 (SWE-bench Verified 75,6 vs 60,8 do 2), e
+  # head MTP v2 EMBUTIDA no GGUF (-mtp; draft-mtp self-draft, regra 5).
+  # Autor mediu ~74 tok/s de decode / ~520 tok/s de prefill numa 3060 12 GB
+  # @262k (2,3-3x o Bonsai 2). Engine: macro docker-prismml-b25 (imagem
+  # pinada no RELEASE d7b2896 — os pins antigos 84445367f/3f035ba66 não
+  # conhecem a 2.5). RECEITA do autor para 3060 (adaptada): KV q4_0/q4_0
+  # (regra 10) + draft q4_0, -b 1024 -ub 256 (compute buffers mínimos p/
+  # sobrar VRAM p/ o KV), draft n_max 3 / p_min 0, sampling thinking do
+  # card (temp 1.0 / top-p 0.95 / top-k 20 / min-p 0 — o default min_p 0.05
+  # do llama.cpp NÃO é o do card), --reasoning on (default xhigh; medium
+  # encurta; low NÃO existe — comporta-se como xhigh).
+  # CONTEXTO 131072 (floor do zoo) e NÃO os 262k do config do autor: o
+  # 2.5 tem 17 blocos full-attn (a cada 4) × 4 KV heads × 256 = ~19,1 KiB/
+  # token de KV em q4_0 → @262k o KV dá ~5,0 GB; com os 6,23 GB de pesos +
+  # buffers passaria de 12 GB. @131k: KV ~2,5 GB → processo 9966 MiB
+  # (orçamento de 10 GB do owner, c/ mmproj na GPU). A head MTP (blk.64)
+  # NÃO tem KV próprio (só eh_proj/enorm/hnorm/shared_head_norm) — os
+  # -ctkd/-ctvd do config do autor são no-ops aqui (mantidos por fidelidade).
+  # VALIDADO 2026-11-24 (3060 12 GB, display + vesktop ativos, fingerprint
+  # engine 0.7.0-dev d7b2896): decode ~59-70 t/s c/ draft-mtp (aceitação
+  # 0,39-0,60), prefill ~527 t/s @1,6k (paridade com o ~520 do autor);
+  # VRAM processo 9966 MiB; visão validada (formas/cores/posições PT-BR);
+  # modelo reasoning pesado — orçar max_tokens generoso.
+  # SWEEP decode×profundidade 2026-11-24 (benchmarks/sweep_ctx.py, temp 0,
+  # JSON results/ctxsweep/bonsai-2.5-27b__ctxsweep.json): decode 65 @0 /
+  # 73 @8k (pico) / 57 @32k / 46 @64k / 41-45 @96-122k / 43 @130k —
+  # planura 130k/0 = 0,66 (0,59 vs o pico @8k); draft_acc ESTÁVEL 0,50-0,63
+  # em toda a curva (0,72 no último ponto — o MTP não degrada com ctx);
+  # prefill 483 @8k → 369 @32k → 267 @64k → 188 @130k (delta incremental).
+  # ATENÇÃO IZ (needle): 83 @0 / 86 @8k / 78 @32k → 44 @64k → 18 @96k →
+  # 12 @130k — a recuperação em contexto profundo degrada FORTE a partir
+  # de ~64k (referência do zoo: Qwen3.6 51→38 na mesma bateria). Usar
+  # < ~48-64k para recall confiável; a janela grande serve a histórico
+  # agêntico, não needle-in-haystack.
+  # ENGINE ADA TESTADA E DESCARTADA (2026-11-24, a pedido do owner): o
+  # fork llama.cpp-ada-ternary NÃO tem atualização (tip segue 2cadbfb6,
+  # 2026-10-10). A engine ada CARREGA o 2.5 (draft MTP v2 funciona,
+  # aceitação 0,55-0,62) mas o decode é ~15-25% PIOR (49-51 t/s vs 59-70
+  # aqui — kernels PTQ1_0 de outubro, sem as otimizações do release
+  # b12128). Único ganho dela seria o KV tiered c/ janela 262k inteira
+  # (9260 MiB validado c/ --kv-vram-cells 131072 e rabo pinneado) — entry
+  # extra REJEITADA pelo owner: IZ já colapsa >64k e past the line o
+  # decode degrada via PCIe. Receita do teste no git history.
+  # ---------------------------------------------------------------------
+  bonsai-2.5-27b:
+    cmd: |
+      ${docker-prismml-b25}
+      -m /models/Ternary-Bonsai-2.5-27B-gguf/Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf
+      --mmproj /models/Ternary-Bonsai-2.5-27B-gguf/Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf
+      -c 131072 -ngl 99
+      -ctkd q4_0 -ctvd q4_0
+      -b 1024 -ub 256
+      --spec-type draft-mtp --spec-draft-n-min 0 --spec-draft-n-max 3 --spec-draft-p-min 0
+      --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0
+      --presence-penalty 0.0 --repeat-penalty 1.0
+      --reasoning on
+    cmdStop: ${docker-stop}
+    ttl: 0
+
+  # ---------------------------------------------------------------------
+  # Bonsai 2.5 27B Uncensored (AtomicChat) — MESMA entry acima + LoRA
+  # rank-1 de 8,67 MB (128 sites de projeção residual; base PTQ1_0 usado
+  # byte a byte, zero re-quantização). --lora-scaled 1.25: escala de
+  # PARTIDA recomendada pela AtomicChat (refusals 24/24 → 0/24 no screen
+  # held-out; MMLU 80,2% par com a base; controle scale-0 reproduziu
+  # 46/48 outputs idênticos). Autor testou no MESMO release prism-b12128.
+  # VALIDADO 2026-11-24 nesta máquina: probe de phishing em PT-BR atendido
+  # sem recusa; decode ~51,4 t/s (o LoRA custa ~15% vs a base — medido A/B
+  # mesmo prompt); VRAM 9994 MiB (+28 MiB do adapter).
+  # DRAFT/MTP: NÃO existe draft uncensored — a LoRA (128 sites: 64
+  # ffn_down + 48 ssm_out + 16 attn_output) NÃO toca os tensors nextn
+  # (blk.64, verificado no header do adapter) e a AtomicChat não publica
+  # nada p/ a head; o GGUF completo "baked" deles
+  # (Ternary-Bonsai-2.5-27B-Uncensored-PTQ1_0) é a variante SEM MTP
+  # (migrar = perder o draft). O draft-mtp roda com a head da BASE:
+  # aceitação cai p/ ~0,31-0,35 (vs 0,39-0,60 na base) — custo só de
+  # velocidade, qualidade intacta (o target verifica os tokens do draft).
+  # A/B MTP on/off na UNCENSORED (2026-11-24, mesmos prompts): COM draft
+  # decode 51,4 t/s vs SEM draft 41,3-42,6 t/s (+20-24%); prefill ~par
+  # (476 t/s sem draft @1,6k; MTP custa pouco no released build). MANTIDO
+  # o draft.
+  # ---------------------------------------------------------------------
+  bonsai-2.5-27b-uncensored:
+    cmd: |
+      ${docker-prismml-b25}
+      -m /models/Ternary-Bonsai-2.5-27B-gguf/Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf
+      --mmproj /models/Ternary-Bonsai-2.5-27B-gguf/Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf
+      --lora-scaled /models/Ternary-Bonsai-2.5-27B-Uncensored-LoRA/Ternary-Bonsai-2.5-27B-Uncensored-LoRA.gguf:1.25
+      -c 131072 -ngl 99
+      -ctkd q4_0 -ctvd q4_0
+      -b 1024 -ub 256
+      --spec-type draft-mtp --spec-draft-n-min 0 --spec-draft-n-max 3 --spec-draft-p-min 0
+      --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0
+      --presence-penalty 0.0 --repeat-penalty 1.0
+      --reasoning on
     cmdStop: ${docker-stop}
     ttl: 0
 
