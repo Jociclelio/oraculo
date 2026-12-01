@@ -22,16 +22,17 @@
 # e tools/server/server-context.cpp (update_slot com is_stateless() do master;
 # prompt_disk_save; hunks de prefix-only descartados — modo desabilitado).
 #
-# Fonte: https://github.com/ggml-org/llama.cpp, commit PINADO = o MESMO commit
-# da imagem stock ghcr.io/ggml-org/llama.cpp:full-cuda em uso (build 12063).
-# LIMITAÇÃO: nenhuma esperada — mesma base do stock, mesmos modelos servidos.
+# Fonte: https://github.com/ggml-org/llama.cpp, commit PINADO. Atualizado em
+# 2026-11-21 para 19bc41dbb (master de hoje: arch inkling2_loop do Inkling 2
+# Mini #32694 + fix dos scales do loop #32704 — SEM ele os quants unsloth
+# NVFP4 dão gibberish; a imagem oficial full-cuda 12602/418fe97b5 ainda está
+# 9 commits atrás do fix). ANTES: d3c3e242c (build 12464, imagem 2026-11-17).
 FROM nvidia/cuda:13.4.2-devel-ubuntu24.04
 
 ARG STOCK_REPO="https://github.com/ggml-org/llama.cpp"
-# Commit PINADO — igual ao da imagem stock em uso:
-#   version: 1.0.0-dev (build 12464, commit d3c3e242c; imagem atualizada
-#   2026-11-17, antes build 12063 / 2cbca389f)
-ARG STOCK_COMMIT="d3c3e242c16b8cbf51400fad410cd69b22d64f35"
+# Commit PINADO — master de 2026-11-21 (inclui inkling2_loop + fix #32704):
+#   version: 1.0.0-dev (build ~12605+, commit 19bc41dbb)
+ARG STOCK_COMMIT="19bc41dbb41e858eebc269b49ccdec1f0d28880c"
 # Alvo: RTX 3060 (Ampere) — mesma arquitetura do build nativo de referência.
 ARG CUDA_ARCH="86"
 
