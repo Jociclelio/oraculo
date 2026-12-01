@@ -435,8 +435,8 @@ falta de kernel FA dedicado).
 > `MODELS_INSTALL.md`); (c) `models/comfyui/` (119 GB) MOVIDO p/
 > `models/comfyui/` (119 GB) MOVIDO p/ `/run/media/jocic/XRAYLAB/comfyui`
 > (SSD XRAYLAB /dev/sdb) com symlink `models/comfyui → /run/media/jocic/XRAYLAB/comfyui`
-> (docker resolve no start do container — nada muda no compose; fixar o mount
-> no fstab — era automount do udisks; detalhes no DOCKER.md).
+> (docker resolve no start do container — nada muda no compose; fstab fixado
+> 2026-12-01 — era automount do udisks; detalhes no DOCKER.md).
 >
 > **Removidos em 2026-11-21 — a pedido do owner (entries; GGUFs mantidos
 > ATÉ 2026-11-23, quando a migração para o LoRA os apagou — ver acima):**

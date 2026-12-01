@@ -463,9 +463,11 @@ PY
 **2026-11-24**: `models/comfyui/` é um **symlink → `/run/media/jocic/XRAYLAB/comfyui`**
 (119 GB movidos do NVMe p/ o SSD XRAYLAB `/dev/sdb` p/ liberar espaço — o docker
 resolve o symlink no start do container; instalar modelo novo = gravar em
-`/run/media/jocic/XRAYLAB/comfyui/`). ATENÇÃO: o XRAYLAB era automount do
-udisks — fixar no `/etc/fstab` (UUID `2281ecf6-7148-4ca0-ac7e-2836474cf592`,
-`nofail`) para o ComfyUI não subir sem modelos no reboot:
+`/run/media/jocic/XRAYLAB/comfyui/`). **Fixado no `/etc/fstab` em 2026-12-01**
+(UUID `2281ecf6-7148-4ca0-ac7e-2836474cf592`, `defaults,nofail,x-gvfs-show` —
+monta no boot sem travar se o SSD estiver fora; até então era automount do
+udisks e um reboot deixava o ComfyUI sem modelos, com o `docker start
+comfyui` falhando em `error while creating mount source path`).
 
 | Papel | Arquivo | Tamanho |
 |-------|---------|---------|
