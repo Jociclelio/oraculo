@@ -212,58 +212,26 @@ macros:
 
 models:
   # ---------------------------------------------------------------------
-  # Gemma 4 12B IT (QAT UD Q4_K_XL) — REMOVIDA em 2026-12-01 (troca para
-  # a RTX 3060 Ti 8 GB): denso de 48 camadas, 6390 MiB SÓ de pesos na GPU
-  # (medido com -ngl 99) + KV 576 MiB @131k + compute — não cabe no
-  # orçamento de 6 GiB nem com a visão na CPU; para caber seria preciso
-  # ~18 das 48 camadas na CPU (decode estimado ~12-15 t/s vs 40). GGUF
-  # (6,5 GB) MANTIDO no disco; re-instalável/revivível via git history +
-  # MODELS_INSTALL.md se a placa mudar.
-  # ---------------------------------------------------------------------
-
-  # Ornith 1.5 9B (ornith-ai) — REMOVIDA em 2026-12-01: densa de 34
-  # camadas, 4956 MiB de pesos na GPU (medido) + KV 1152 MiB @131k +
-  # RS 150 MiB (híbrido GDN) — precisa de ~14 camadas na CPU p/ caber em
-  # 6 GiB (decode ~20 t/s vs 58). GGUF (6,3 GB) mantido no disco.
-
-  # MiMo-V2.6 Distill Qwen 9B — REMOVIDA em 2026-12-01: densa de 33
-  # camadas, 5014 MiB de pesos na GPU (medido) + KV 1152 MiB @131k +
-  # mmproj f16 (~880 MiB) = ~7,8 GiB só de buffers. Não há KV nem offload
-  # que feche 6 GiB sem ~18 camadas na CPU. GGUF (6,3 GB) mantido no disco.
-
-  # Qwen3.6 35B-A3B (Thinking MTP) REMOVIDA em 2026-11-12 (escolha manual
-  # do owner — consolidação em torno do Qwen3.8-Flash-Next, que supera o
-  # Qwen3.6 em benchmarks; GGUF 21,1 GB + mmproj 0,8 GB apagados).
-  # Re-instalável via MODELS_INSTALL.md (unsloth/Qwen3.6-35B-A3B-MTP-GGUF
-  # Q4_K_M). A variante uncensored segue na entry Hauhau_Aggressive.
-  # Histórico de tuning da entry: ver git (cache de experts 4096 MiB,
-  # planura spec-draft-n-max 3 / p-min 0,5, ncmoe 99).
-
-  # Ornith 1.5 35B MTP (APEX Compact) REMOVIDA em 2026-11-12 (escolha
-  # manual do owner — redundante com Qwen3.8-Flash-Next/9B; GGUF 16,2 GB
-  # + mmproj 0,8 GB apagados). Re-instalável via MODELS_INSTALL.md
-  # (Baseten/Ornith-1.5-35B-A3B-APEX-MTP-Compact).
-
-  # Ornith 1.5 9B (ornith-ai) — REMOVIDA em 2026-12-01: densa de 34
-  # camadas, 4956 MiB de pesos na GPU (medido) + KV 1152 MiB @131k +
-  # RS 150 MiB (híbrido GDN) — precisa de ~14 camadas na CPU p/ caber em
-  # 6 GiB (decode ~20 t/s vs 58). GGUF (6,3 GB) mantido no disco;
-  # receita original (MTP draft n_max 2 + sampling do card) no git history.
-
-  # Qwen3.5 9B Uncensored HauhauCS REMOVIDA em 2026-10-30 (poda do zoo —
-  # densa, sem MTP, coberto por Ornith1.5_9B/MiMo2.6 no mesmo nicho).
-  # GGUFs ~6,5 GB apagados; re-instalável via MODELS_INSTALL.md.
-
-  # MiMo-V2.6 Distill Qwen 9B — REMOVIDA em 2026-12-01: densa de 33
-  # camadas, 5014 MiB de pesos na GPU (medido) + KV 1152 MiB @131k +
-  # mmproj f16 (~880 MiB) = ~7,8 GiB só de buffers. Não há KV nem offload
-  # que feche 6 GiB sem ~18 camadas na CPU. GGUF (6,3 GB) mantido no disco.
-
-  # Nemotron-3.5-Bolt 74B AVALIADO E REMOVIDO em 2026-10-30 (escolha
-  # manual do owner — menor decode do zoo ~19 t/s, prefill ~560 t/s, GGUF
-  # 24 GB). Pesos + mmproj + draft DFlash (~24,8 GB) apagados. Arch
-  # `nemotron_h_moe` requer build ≥ PR ggml-org#30520 (imagem stock atual
-  # tem). Re-instalável via MODELS_INSTALL.md.
+  # ENTRADAS DESTA FAMÍLIA REMOVIDAS EM 2026-12-01 — troca para a RTX 3060
+  # Ti 8 GB (orçamento de ~6 GiB por processo). Os GGUFs foram APAGADOS no
+  # mesmo dia (~39 GB liberados); re-instaláveis por models/MODELS_INSTALL.md
+  # + receita completa no git history. Detalhe das medições que motivaram
+  # cada remoção: ver a seção de modelos do AGENTS.md.
+  #
+  # Gemma 4 12B IT (QAT UD Q4_K_XL): densa de 48 camadas, 6390 MiB SÓ de
+  #   pesos na GPU (medido com -ngl 99) + KV 576 MiB @131k + compute. Para
+  #   caber precisaria de ~18 das 48 camadas na CPU (decode ~12-15 t/s vs
+  #   40). Era o melhor denso do zoo — sem substituto denso no nicho.
+  # Ornith 1.5 9B (ornith-ai): densa de 34 camadas, 4956 MiB de pesos + KV
+  #   1152 MiB @131k + RS 150 MiB (híbrido GDN) → ~14 camadas na CPU.
+  # MiMo-V2.6 Distill Qwen 9B: densa de 33 camadas, 5014 MiB de pesos + KV
+  #   1152 MiB @131k + mmproj f16 (~880 MiB) = ~7,8 GiB só de buffers.
+  # Qwen3.6 35B-A3B (Thinking MTP) e Ornith 1.5 35B MTP: removidas em
+  #   2026-11-12 por escolha do owner (consolidação em torno do
+  #   Qwen3.8-Flash-Next; GGUFs já apagados então). A variante uncensored
+  #   do Qwen3.6 segue viva na entry Hauhau_Aggressive abaixo.
+  # Qwen3.5 9B Uncensored HauhauCS e Nemotron-3.5-Bolt 74B: removidas em
+  #   2026-10-30 (poda; nemotron_h_moe exige o PR ggml-org#30520).
   # ---------------------------------------------------------------------
   # Qwen 3.6 35B Uncensored Aggressive (HauhauCS) — multimodal,
   # MoE (28 camadas na CPU). ADAPTADO 2026-12-01 para a 3060 Ti 8 GB:
@@ -342,8 +310,8 @@ models:
   # que feche 6 GiB: mesmo com KV todo em RAM pinneada e MTP desligado o
   # processo começa em ~6,1 GiB. Reviver exige -ngl parcial (~15 das 65
   # camadas na CPU, decode ~35 t/s) ou placa maior. GGUFs (6,0 GB trunk +
-  # 0,6 GB mmproj + LoRA) MANTIDOS no disco; macros docker-bonsai-ada e a
-  # imagem sigam válidos — receita completa no git history.
+  # 0,6 GB mmproj + LoRA) APAGADOS em 2026-12-01 (~6,6 GB); o macro
+  # docker-bonsai-ada e a imagem continuam válidos (receita no git history).
   # ---------------------------------------------------------------------
 
   # ---------------------------------------------------------------------
@@ -352,7 +320,7 @@ models:
   # 2304 MiB @131k (19,1 KiB/token em q4_0, 17 blocos full-attn) + compute =
   # 8,1 GiB de buffers; os pesos sozinhos já consomem 92% do orçamento de
   # 6 GiB. Para caber seria preciso -ngl parcial (~16 das 66 camadas na CPU)
-  # + contexto <= 32k. GGUFs (6,4 GB + LoRA) mantidos no disco; macro
+  # + contexto <= 32k. GGUFs (6,4 GB + LoRA) APAGADOS em 2026-12-01; o macro
   # docker-prismml-b25 e a imagem d7b289683 seguem válidos (receita no git).
   # ---------------------------------------------------------------------
 
@@ -475,7 +443,7 @@ models:
   # era 100% GPU (sem --load-mode none/-ncmoe) e o GGUF pede 7178 MiB de
   # buffer CUDA0 (medido: cudaMalloc falha no load). Com offload de experts
   # ela vira a própria LFM2.5_24B_A2B (Q4_K_M, melhor quant) — redundante.
-  # GGUF (7,1 GB) mantido no disco.
+  # GGUF (7,1 GB) APAGADO em 2026-12-01.
 
 
   # ---------------------------------------------------------------------

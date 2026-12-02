@@ -435,7 +435,8 @@ intacto.
 | `LFM3_Omni_2B` | stock | 131072 | ~1,2 GiB | LFM3-Omni-2B (LiquidAI, omni-modal edge: texto+imagem+vídeo+áudio IN). **Medido: decode 239,2 t/s, prefill 7833 t/s @2k, pico GPU 2290 MiB** — a menor pegada do zoo, intacta na placa nova. NON-REASONING (`--reasoning off`, temp 0). Único usuário do macro `docker-stock` |
 
 **Removidos em 2026-12-01 — troca para a RTX 3060 Ti 8 GB (entries fora do
-`config.yaml`; GGUFs MANTIDOS no disco, receitas no git history):**
+`config.yaml`; **GGUFs APAGADOS no mesmo dia — ~39 GB liberados**, receitas no
+git history e download em `MODELS_INSTALL.md`):**
 
 - `Gemma4_12B` (Gemma 4 12B IT QAT, multimodal visão+áudio) — densa de 48
   camadas: **6390 MiB só de pesos na GPU** (medido) + KV 576 MiB @131k;
@@ -620,7 +621,7 @@ ganham a adicional quando aplicável.
     **o único "100% VRAM" do zoo que cabe com folga** (4,3 GiB, 141 t/s)
   - Bonsai 2 27B e Bonsai 2.5 27B (PTQ1_0 ternário) — base e Uncensored:
     REMOVIDOS em 2026-12-01 (pesos 5668-5826 MiB + KV > orçamento); GGUFs
-    no disco
+    apagados
 
 Relevância para servir (uso agêntico/opencode) na 3060 Ti 8 GB: **alta** =
 `Strata_Q2_0` (69 t/s de decode, Flash-Next base — o melhor custo/velocidade

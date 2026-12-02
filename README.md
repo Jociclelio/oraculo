@@ -123,14 +123,9 @@ models/
 ├── Ternary-Bonsai-2-9B-gguf/                  # 2,5 GB (+ mmproj Q8_0)
 ├── Ternary-Bonsai-2-9B-Uncensored-LoRA/       # 3,2 MB
 ├── comfyui/                                   # 119 GB (symlink p/ XRAYLAB)
-├── gemma-4-12B-it-qat-UD-Q4_K_XL/             # 6,5 GB  SEM ENTRY (removida 2026-12-01)
-├── MiMo-V2.6-Distill-Qwen-9B-GGUF/            # 6,3 GB  SEM ENTRY (removida 2026-12-01)
-├── Ornith-1.5-9B-Q4_K_M/                      # 6,3 GB  SEM ENTRY (removida 2026-12-01)
-├── LFM2.5-24B-A2B-IQ2_M/                      # 7,1 GB  SEM ENTRY (removida 2026-12-01)
-├── Ternary-Bonsai-2-27B-gguf/ + -262k-GGUF/   # 6,6 GB  SEM ENTRY (removida 2026-12-01)
-├── Ternary-Bonsai-2-27B-Uncensored-LoRA/      # 9,3 MB  idem
-├── Ternary-Bonsai-2.5-27B-gguf/               # 6,4 GB  SEM ENTRY (removida 2026-12-01)
-└── Ternary-Bonsai-2.5-27B-Uncensored-LoRA/    # 8,3 MB  idem
+└── (os modelos removidos em 2026-12-01 foram apagados: Gemma4-12B, MiMo 9B,
+    Ornith 9B, LFM IQ2_M e os ternários 27B — ~39 GB; recriar os dirs ao
+    reinstalar, ver MODELS_INSTALL.md)
 ```
 
 ### 4. Instalar o llama-swap (binário)
@@ -447,8 +442,8 @@ desktop); o orçamento vigente é **~6 GiB de processo**. Os números da 3060
 | bonsai-9b-uncensored | 131072 | ~132 t/s | ~2110 t/s | ~4,4 GiB | SuperCompressed + Uncensored | LoRA AtomicChat rank-1 (3,2 MB); thinking pesado |
 | LFM3_Omni_2B | 131072 | **~239 t/s** | ~7830 t/s | ~1,2 GiB | Edge | omni-modal 2B (texto+imagem+vídeo+áudio); a menor pegada do zoo |
 
-> **Removidos em 2026-12-01** (troca de placa 12 GB → 8 GB; GGUFs mantidos no
-> disco, receitas no git): `Gemma4_12B`, `Ornith1.5_9B`, `MiMo2.6_9B` (densos
+> **Removidos em 2026-12-01** (troca de placa 12 GB → 8 GB; GGUFs apagados no
+> mesmo dia — ~39 GB liberados; receitas no git): `Gemma4_12B`, `Ornith1.5_9B`, `MiMo2.6_9B` (densos
 > de 9-12B: pesos 4956-6390 MiB + KV não fecham 6 GiB), `bonsai-27b-ada*` e
 > `bonsai-2.5-27b*` (ternários 27B: pesos 5668-5826 MiB + KV > orçamento) e
 > `LFM2.5_24B_A2B_IQ2_M` (100% GPU, pedia 7178 MiB no buffer CUDA0).

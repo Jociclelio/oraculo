@@ -13,7 +13,9 @@ referência do serviço `llama-cpp` removido).
 > de modelos do [`../AGENTS.md`](../AGENTS.md) se aquele modelo está no zoo:
 > **Gemma4_12B, Ornith1.5_9B, MiMo2.6_9B, LFM2.5_24B_A2B_IQ2_M, bonsai-27b-ada*
 > e bonsai-2.5-27b* foram removidos** por não caberem em 8 GB (GGUFs
-> mantidos no disco). Reativar = re-medir `-ncmoe`/`-ngl`/ctx e a VRAM real.
+> **APAGADOS em 2026-12-01** (~39 GB liberados) — reinstalar é seguir a receita
+> deste guia, mas re-medindo `-ncmoe`/`-ngl`/ctx e a VRAM real para o envelope
+> de ~6 GiB (as receitas aqui foram escritas para a 3060 12 GB).
 
 
 ---
