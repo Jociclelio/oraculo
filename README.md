@@ -377,9 +377,12 @@ gráfica (`systemctl isolate multi-user.target`) e o driver reserva ~320 MiB
 permanentes — teto medido: ~6,7-6,9 GiB livres com o desktop ativo e
 ~7,6 GiB headless. Medições de 2026-12-01 (8192 MiB totais): ComfyUI
 contexto CUDA 104-220, desktop ~1,0-1,2 GiB, **6712 MiB livres idle**.
-**Consequência**: a geração de imagem (Qwen-Image int8 + VAE, pico ~8,3 GiB
-livres) deixou de caber — o `FREE_THRESHOLD_MIB` do gpu-shim foi corrigido
-de 8192 para 6400; geração agora sai do caminho do LLM mas tende a OOM.
+**Geração de imagem segue funcionando** (medido 2026-12-01): o ComfyUI atual
+stageia o DiT int8 entre RAM↔VRAM (dynamic VRAM loading), pico 7,6 GiB
+@1024×1024, **~40-50 s por imagem** (8 passos; a difusão em si é ~5 s). O
+`FREE_THRESHOLD_MIB` do gpu-shim foi corrigido de 8192 para 6400 — o valor
+antigo era inalcançável num total de 8192 MiB e descarregava o LLM em toda
+geração.
 
 Detalhes (modelos, workflows, mapeamento de nós): `DOCKER.md` e
 `models/MODELS_INSTALL.md`.

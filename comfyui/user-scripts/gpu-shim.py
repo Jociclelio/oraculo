@@ -42,9 +42,11 @@ UI_ORIGIN_PORT = "8188"          # Origin da UI nativa do ComfyUI
 # geração e ainda esperava os 45 s. Agora 6400 MiB: com o LLM dormindo
 # (sleep 180 s) ou descarregado a VRAM livre medida é ~6,7 GiB, então o
 # caminho normal (só flush do /free) passa direto; com LLM acordado
-# (~0,6-1,0 GiB livres) o unload dispara como antes. ATENÇÃO: o pico do
-# Qwen-Image int8 + VAE (~8,3 GiB) NÃO cabe mais nesta placa — geração de
-# imagem tende a OOM depois do unload (ver AGENTS.md, regra 8).
+# (~0,6-1,0 GiB livres) o unload dispara como antes. NOTA 2026-12-01
+# (re-medido): a geração de imagem CABE nesta placa — o ComfyUI atual usa
+# dynamic VRAM loading e stageia o DiT int8 (7,3 GB) entre RAM↔VRAM, pico
+# medido 7,6 GiB @1024×1024 com folga ~530 MiB. Com LLM fora + jogo aberto
+# (≥2 GB) NÃO cabe — o gate de VRAM não derruba jogos (ver AGENTS.md, regra 8).
 FREE_THRESHOLD_MIB = 6400
 CHECK_INTERVAL_S = 2.0           # cache da leitura de VRAM
 WAIT_AFTER_UNLOAD_S = 45         # teto de espera pela VRAM pós-unload

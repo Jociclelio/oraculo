@@ -276,15 +276,22 @@ O KV do slot fica residente até o `docker rm -f`.
      do driver só com `rmmod nvidia_uvm nvidia_drm nvidia_modeset nvidia`
      (headless). Teto prático: **~6,7-6,9 GiB livres** com desktop ativo e
      **~7,6 GiB** headless.
-     **Geração de imagem nesta placa (2026-12-01)**: o pico do Qwen-Image
-     2.1 Turbo int8 + VAE era ~8,3 GiB livres na 3060 12 GB — **não cabe
-     mais**. O `FREE_THRESHOLD_MIB` do gpu-shim era 8192 (= aquele pico) e
-     virou inalcançável num total de 8192 MiB, descarregando o LLM em TODA
-     geração e ainda esperando 45 s; corrigido para **6400** (descarrega
-     quando o LLM está acordado, passa direto quando ele dorme/está fora).
-     Mesmo com o LLM fora, a geração tende a OOM por falta de ~1,5 GiB —
-     o caminho viável é reduzir resolução/lote no template ou liberar a
-     placa de verdade (headless).
+     **Geração de imagem nesta placa (MEDIDO 2026-12-01 — funciona!)**: o
+     pico do Qwen-Image 2.1 Turbo int8 + VAE na 3060 12 GB era ~8,3 GiB
+     livres, mas o ComfyUI atual usa **dynamic VRAM loading** ("prepared for
+     dynamic VRAM loading ... Staged", RAM pressure cache): os pesos são
+     stageados entre RAM↔VRAM conforme o uso, então o pico caiu para
+     **7,6 GiB @1024×1024** (folga ~530 MiB com o desktop inteiro). NÃO é
+     preciso baixar quantização menor. O `FREE_THRESHOLD_MIB` do gpu-shim
+     era 8192 (= o pico antigo) e virou inalcançável num total de 8192 MiB —
+     o shim descarregava o LLM em TODA geração e esperava os 45 s; corrigido
+     para **6400**. Medição e2e pelo caminho do shim (unload + POST /prompt):
+     **1024×1024, 8 passos = 39-51 s** (a difusão em si é ~5 s, ~1,4 it/s —
+     o resto é o TE Qwen3-VL 8B w4a8 stageado + init do grafo + VAE);
+     edição (i2i) = ~54 s; 768×768 NÃO é mais rápido (~60 s, frio — o tempo
+     é dominado pelo staging, não pela resolução). Limites: com **jogo
+     aberto** (≥1,5-2 GB, que o gate não derruba) dá OOM; resoluções
+     >1024 não testadas (o latente/compute cresce — testar antes de usar).
 
  9. **KV cache NÃO sobrevive ao unload/swap — RESOLVIDO via fork pdcache
     (2026-10-17) nas entries que o suportam.** O KV cache vive no processo do

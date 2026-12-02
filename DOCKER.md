@@ -661,11 +661,12 @@ liberação é bidirecional e automática, sem job em background:
   `Host != Origin` em loopback (Host chega como :8189).
   NUNCA chamar o :8189 diretamente de clientes externos — bypassa o shim
   (a liberação de VRAM não roda) e o Origin mismatch dá 403 no POST.
-- Sem modelo LLM carregado, o shim não faz nada (VRAM livre > 6,4 GiB). Com
-  jogos no desktop (ex.: CS2 ~2,2 GB) a geração **não cabe mais**: o pico do
-  Qwen-Image int8 + VAE (~8,3 GiB livres) era justo na 3060 12 GB e a placa
-  de 8 GiB tem ~6,7 GiB livres no melhor caso. Geração só sai reduzindo
-  resolução/lote no template ou rodando headless.
+- Sem modelo LLM carregado, o shim não faz nada (VRAM livre > 6,4 GiB). A
+  geração de imagem **cabe** (medido 2026-12-01): o ComfyUI stageia o DiT
+  int8 entre RAM↔VRAM (dynamic VRAM loading), pico 7,6 GiB @1024×1024 e
+  ~40-50 s por imagem — folga de ~530 MiB com o desktop inteiro. Com **jogo
+  aberto** (CS2 ~2,2 GB) NÃO cabe — o gate não derruba jogos; aí só
+  liberando a placa de verdade (headless) ou esperando o jogo sair.
 - `./manage.sh unload` usa o mesmo endpoint `GET /unload` para liberação
   manual (fallback `docker rm -f` se o llama-swap estiver fora).
   `./manage.sh unload --hard` para também o ComfyUI (zera o contexto CUDA;
