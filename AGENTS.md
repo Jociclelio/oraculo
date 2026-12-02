@@ -299,6 +299,23 @@ O KV do slot fica residente até o `docker rm -f`.
      Limites: com **jogo aberto** (≥1,5-2 GB, que o gate não derruba) dá
      OOM; resoluções >1024 não testadas (o latente/compute cresce — testar
      antes de usar).
+     **FLUX 3 Image Klein (int8 convrot, 2026-12-01) — VALIDADO e MAIS
+     RÁPIDO**: 5,6B, 16 passos, TE Qwen3-VL-4B int8 (4,86 GB). Workflow
+     `comfyui/workflows/flux3_klein_t2i_api.json` (UNETLoader + CLIPLoader
+     type `flux3` + EmptySD3LatentImage + KSampler 16 passos cfg 1 euler
+     simple). Medido e2e: **28-33 s** (difusão ~7-8 s a ~2 it/s), pico GPU
+     **6,7-6,8 GiB** (−0,9 GB vs Qwen), 1º run paga ~90 s de compile do
+     grafo. Qualidade conferida: texto "CAFÉ ORÁCULO" PERFEITO (o Qwen
+     duplicou o O final no mesmo prompt/seed) — o Elo AA empata (1047
+     Qwen vs 1039 Klein, IC ±11; benchmark da BFL usa prompt expander de
+     ~10 GB que não roda local). Arquivos: `diffusion_models/flux3-image-
+     klein-int8-convrot.safetensors` (5,83 GB) + `text_encoders/
+     qwen3vl_4b_int8_convrot.safetensors` (4,86 GB) + `vae/flux2_vae_ae
+     .safetensors` (0,34 GB), todos do mirror rootlocalghost (o repo BFL
+     é gated; os "-INT8-ConvRot" do unsloth são formato llama.cpp e NÃO
+     carregam no ComfyUI — não baixar). Edição multi-ref do Klein ainda
+     sem workflow montado; para edição seguir no Qwen (Elo de edição
+     superior: 1080 vs 1070).
 
  9. **KV cache NÃO sobrevive ao unload/swap — RESOLVIDO via fork pdcache
     (2026-10-17) nas entries que o suportam.** O KV cache vive no processo do
