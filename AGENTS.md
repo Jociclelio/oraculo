@@ -289,9 +289,16 @@ O KV do slot fica residente até o `docker rm -f`.
      **1024×1024, 8 passos = 39-51 s** (a difusão em si é ~5 s, ~1,4 it/s —
      o resto é o TE Qwen3-VL 8B w4a8 stageado + init do grafo + VAE);
      edição (i2i) = ~54 s; 768×768 NÃO é mais rápido (~60 s, frio — o tempo
-     é dominado pelo staging, não pela resolução). Limites: com **jogo
-     aberto** (≥1,5-2 GB, que o gate não derruba) dá OOM; resoluções
-     >1024 não testadas (o latente/compute cresce — testar antes de usar).
+     é dominado pelo staging, não pela resolução). **GGUF Q4_K_M testado
+     (unsloth, 4,2 GB, `UnetLoaderGGUF` do CCTech Suite)**: mesmo e2e
+     (40-45 s) e qualidade próxima, MAS pico de VRAM 6,6 GiB (−1 GB) ao
+     custo de difusão 4-5x mais lenta (2,5 s/it vs 0,6 — dequantização;
+     int8 convrot tem kernel nativo). Fica em `diffusion_models/` como
+     opção de folga (desktop pesado), não como default. **LoRA
+     consistency a 4 passos NÃO acelera** (48,8 s e2e — staging domina).
+     Limites: com **jogo aberto** (≥1,5-2 GB, que o gate não derruba) dá
+     OOM; resoluções >1024 não testadas (o latente/compute cresce — testar
+     antes de usar).
 
  9. **KV cache NÃO sobrevive ao unload/swap — RESOLVIDO via fork pdcache
     (2026-10-17) nas entries que o suportam.** O KV cache vive no processo do
