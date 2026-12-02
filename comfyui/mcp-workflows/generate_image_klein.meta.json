@@ -1,0 +1,7 @@
+{
+ "name": "Gerar imagem (FLUX 3 Image Klein int8)",
+ "description": "Gera uma imagem do zero a partir de um prompt de texto (t2i) no FLUX 3 Image Klein (5.6B, 16 passos, cfg 1 — o mais rápido do zoo: ~30 s e2e). Passe apenas 'prompt'; demais parâmetros opcionais (defaults: 1024x1024, 16 steps). NÃO aceita negative_prompt (cfg 1 ignora). Retorna asset_id, filename e asset_url.",
+ "defaults": {
+  "steps": 16
+ }
+}
