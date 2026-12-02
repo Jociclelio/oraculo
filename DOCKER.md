@@ -305,7 +305,7 @@ o agente orquestra com `list_workflow_slots` → `set_workflow_slot` →
 
 Agente autônomo pessoal (Nous Research, MIT) — **exceção controlada** ao
 design não-autônomo: só roda quando o PC não está em uso, pois divide a
-mesma 3060 com o desktop/jogos.
+mesma 3060 Ti (8 GB) com o desktop/jogos.
 
 **Serviço `hermes` no compose (profile `hermes`, fora do `manage.sh start`)**:
 imagem `nousresearch/hermes-agent` pinada em `v0.22.2`, `command: gateway
@@ -340,7 +340,7 @@ systemctl --user enable --now hermes-gate
 
 Setup único do Hermes (wizard interativo; escolher "Custom endpoint" com
 `http://localhost:8081/v1`, sem API key, e o nome da entry —
-ex.: `LFM2.5_24B_A2B_IQ2_M`; o Hermes exige ≥ 64k de contexto, floor do
+ex.: `LFM2.5_24B_A2B`; o Hermes exige ≥ 64k de contexto, floor do
 oraculo é 128k). Alternativa sem TTY (usada nesta instalação):
 
 ```bash
@@ -349,7 +349,7 @@ docker compose --profile hermes run --rm hermes setup   # wizard completo (TTY)
 # ou, ponta a ponta sem wizard:
 docker compose --profile hermes run --rm hermes config set model.provider custom
 docker compose --profile hermes run --rm hermes config set model.base_url http://localhost:8081/v1
-docker compose --profile hermes run --rm hermes config set model.default LFM2.5_24B_A2B_IQ2_M
+docker compose --profile hermes run --rm hermes config set model.default LFM2.5_24B_A2B
 ```
 
 Depois do setup, configurar os canais de mensagem (`hermes gateway setup`
@@ -361,8 +361,10 @@ docker compose --profile hermes run --rm hermes        # TUI (usa o mesmo estado
 docker logs -f hermes                                  # log do gateway
 ```
 
-Modelo padrão sugerido: `LFM2.5_24B_A2B_IQ2_M` (~100 tok/s decode curto,
-100% GPU, agêntico). Trocar a entry é uma linha em
+Modelo padrão sugerido: `LFM2.5_24B_A2B` (~47-53 tok/s decode, agêntico,
+~6 GiB — cabe no orçamento da placa de 8 GB). Era a `LFM2.5_24B_A2B_IQ2_M`
+(~106 tok/s), removida em 2026-12-01 por não caber mais. Trocar a entry é
+uma linha em
 `data/hermes/config.yaml` (`model.default`). Quando o Hermes chama o
 llama-swap com o modelo dormindo, o wake + resposta leva ~31 s (regra 9 do
 AGENTS.md); em modelos com page cache quente, ~2-4 s.
@@ -631,7 +633,7 @@ alterados, igual ao baseline) e composição com 3 imagens (99,6%).
 milhões de tokens de atenção — se uma edição de muitas referências der OOM
 ou ficar lenta, é o tamanho delas, não o engine.
 
-**VRAM COMPARTILHADA** (a mesma 3060 do llama-swap e do desktop) — a
+**VRAM COMPARTILHADA** (a mesma 3060 Ti 8 GB do llama-swap e do desktop) — a
 liberação é bidirecional e automática, sem job em background:
 
 - **DiT → LLM**: `CLI_ARGS=--disable-smart-memory` descarrega os pesos para
@@ -645,9 +647,13 @@ liberação é bidirecional e automática, sem job em background:
   (Open WebUI/API sem `Origin` da UI; **desde 2026-10-20 também o POST
   /prompt da própria UI nativa no navegador** — antes o gate por `Origin`
   excluía a UI inteira e gerar pelo navegador com o LLM carregado falhava),
-  avalia a VRAM livre via `nvidia-smi`: se < 8 GiB, chama
+  avalia a VRAM livre via `nvidia-smi`: se < `FREE_THRESHOLD_MIB`, chama
   `GET :8081/unload` do llama-swap (síncrono, ~0,5 s) e espera a VRAM
-  estabilizar/aparecer antes de repassar. O teardown do processo do LLM
+  estabilizar/aparecer antes de repassar. **O limiar era 8192 (o pico do
+  DiT+VAE na 3060 12 GB) e foi corrigido para 6400 em 2026-12-01**: num
+  total de 8192 MiB ele era inalcançável, então o shim descarregava o LLM
+  em TODA geração e ainda esperava os 45 s. Agora, com o LLM dormindo/fora
+  (~6,7 GiB livres) o caminho normal passa direto. O teardown do processo do LLM
   pode levar dezenas de segundos — o shim aguenta isso (teto 45 s, encerra
   cedo se estável). O polling da UI nativa (GET) **nunca** descarrega.
   O shim também reescreve a porta do `Origin` (8188→8189) ao repassar —
@@ -655,16 +661,20 @@ liberação é bidirecional e automática, sem job em background:
   `Host != Origin` em loopback (Host chega como :8189).
   NUNCA chamar o :8189 diretamente de clientes externos — bypassa o shim
   (a liberação de VRAM não roda) e o Origin mismatch dá 403 no POST.
-- Sem modelo LLM carregado, o shim não faz nada (VRAM livre > 8 GiB). Com
-  jogos no desktop (ex.: CS2 ~2,2 GB), a geração ainda cabe (medido).
+- Sem modelo LLM carregado, o shim não faz nada (VRAM livre > 6,4 GiB). Com
+  jogos no desktop (ex.: CS2 ~2,2 GB) a geração **não cabe mais**: o pico do
+  Qwen-Image int8 + VAE (~8,3 GiB livres) era justo na 3060 12 GB e a placa
+  de 8 GiB tem ~6,7 GiB livres no melhor caso. Geração só sai reduzindo
+  resolução/lote no template ou rodando headless.
 - `./manage.sh unload` usa o mesmo endpoint `GET /unload` para liberação
   manual (fallback `docker rm -f` se o llama-swap estiver fora).
   `./manage.sh unload --hard` para também o ComfyUI (zera o contexto CUDA;
   religar com `docker start comfyui`), e `./manage.sh vram` imprime o mapa
-  completo — medido 2026-11-09: LLM 10460 MiB, desktop ~540, ComfyUI
-  104-220, reserva do driver ~320 **não liberável** (só com `rmmod
-  nvidia*`, headless). Teto medido: ~10,8 GiB livres com o desktop ativo,
-  ~11,6 GiB headless (`systemctl isolate multi-user.target`).
+  completo — medido 2026-12-01 (8192 MiB totais): desktop ~1,0-1,2 GiB,
+  ComfyUI 104-220, reserva do driver ~320 **não liberável** (só com `rmmod
+  nvidia*`, headless). Teto medido: ~6,7-6,9 GiB livres com o desktop ativo,
+  ~7,6 GiB headless (`systemctl isolate multi-user.target`). Orçamento do
+  modelo: ~6 GiB — ver a tabela de modelos no `AGENTS.md`.
 - O "aborted" no log do llama-swap durante carga de modelo é esperado se
   algo chamar `/unload` no meio de um health check — o gate por VRAM evita
   isso no fluxo normal.
@@ -944,7 +954,7 @@ Flake **recorrente** documentado na validação e2e (task 007 do plano
 llama-swap-multi-engine): após `./manage.sh start`, a primeira carga de um
 modelo falha às vezes com `upstream command exited prematurely` (o
 `docker run` do llama-swap sai com `code=125`); visto entre sessões em
-`Ornith1.5_9B_MTP`, `bonsai-27b` e `Gemma4_12B`. Em parte das ocorrências o
+`bonsai-27b`, `Gemma4_12B`. Em parte das ocorrências o
 retry/health-check seguinte recupera sozinho; nas demais, o sucesso só vem em
 sessão posterior. **Causa indeterminada** — a hipótese de container órfão
 (conflito de nome `ls-<Modelo>`) foi enfraquecida pelo log: o start já roda

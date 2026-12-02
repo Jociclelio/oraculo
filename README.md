@@ -37,9 +37,9 @@ Três engines por baixo:
 
 | Engine | Imagem | Uso |
 |--------|--------|-----|
-| llama.cpp **stock** | `ghcr.io/ggml-org/llama.cpp:full-cuda` | todos os modelos clássicos (Gemma, Qwen, LFM, MiniCPM, Ornith) |
+| llama.cpp **stock** | `ghcr.io/ggml-org/llama.cpp:full-cuda` | modelos clássicos (Qwen, LFM, Inkling) e o edge omni LFM3 |
 | llama.cpp **fork PrismML** (dedicada) | `llama.cpp-prismml:latest` — build local em [`engines/llama.cpp-prismml/`](engines/llama.cpp-prismml/), commit pinado `84445367f` | GGUFs ternários **Bonsai 2** (27B e 9B) — regra **nunca stock** (kernels ternários + Hadamard são exclusivos do fork) |
-| llama.cpp **fork bonsai-ada** (dedicada) | `llama.cpp-bonsai-ada:latest` — superset da PrismML (`engines/llama.cpp-bonsai-ada/`, commit `2cadbfb64`) | serving das entries `bonsai-27b-ada*` (KV tiered, MTP self-draft + lookup n-gram) |
+| llama.cpp **fork bonsai-ada** (dedicada) | `llama.cpp-bonsai-ada:latest` — superset da PrismML (`engines/llama.cpp-bonsai-ada/`, commit `2cadbfb64`) | ex-`bonsai-27b-ada*` (KV tiered, MTP self-draft): **sem entry desde 2026-12-01** — os pesos do 27B não cabem em 8 GB; imagem mantida no disco |
 
 > **Posicionamento: stack para 1 usuário por vez.** Todas as entries usam
 > `-np 1`; entradas paralelas (`np>1`) só como exceção pontual para modelos
@@ -51,7 +51,10 @@ Três engines por baixo:
 > PTQ1_0 @ ctx 65536
 > (mmproj carregado, RTX 3060 12 GB): prefill ≈ **540 tok/s**,
 > decode ≈ **24,5 tok/s**, VRAM **9146 MiB** no processo / **10657 MiB**
-> total na GPU — sem OOM.
+> total na GPU — sem OOM. **Na placa atual (3060 Ti 8 GB, 2026-12-01)** o
+> piso é ~6 GiB de processo: o Bonsai **9B** faz 124-141 tok/s de decode com
+> 4,3 GiB e o Flash-Next/Qwen3.6 rodam com todos os experts na RAM —
+> ver a tabela de modelos no `AGENTS.md`.
 
 ---
 
@@ -61,11 +64,16 @@ Três engines por baixo:
 
 | Componente | Mínimo | Recomendado | Testado |
 |------------|--------|-------------|---------|
-| **GPU** | NVIDIA com 8 GB VRAM | NVIDIA com 24+ GB VRAM | NVIDIA RTX 3060 (12 GB) |
-| **RAM** | 18 GB | 34 GB+ | 32 GB |
+| **GPU** | NVIDIA com 8 GB VRAM | NVIDIA com 24+ GB VRAM | NVIDIA RTX 3060 Ti (8 GB) |
+| **RAM** | 18 GB | 34 GB+ | 64 GB |
 | **Disco** | 50 GB livre | 100 GB+ | — |
 
-> Modelos quantizados (Q4_K_M) rodam com ~8-12 GB VRAM. Modelos MoE (35B-A3B) beneficiam-se de mais VRAM para melhor throughput.
+> **Orçamento real desta instalação: ~6 GiB de VRAM para o processo do modelo**
+> (o desktop ocupa ~1,1 GiB e o driver ~0,3 GiB dos 8 GiB). Densos de 9-12B em
+> Q4 (pesos 5,0-6,4 GiB) **não cabem** — o zoo atual é de MoE com experts na RAM
+> (Qwen3.6, LFM2.5, Flash-Next, Inkling), ternário (Bonsai 9B) e um edge 2B omni.
+> MoE ganha muito com VRAM extra, mas o que manda aqui é RAM (page cache dos
+> experts) + banda.
 
 ### Software
 
@@ -105,16 +113,24 @@ exatamente os referenciados pelas entries do `config.yaml`):
 
 ```
 models/
-├── LFM2.5-24B-A2B-GGUF/
-├── MiniCPM-V-4.7-35B-A3B-Q4_K_M/
-├── MiniCPM-V-4.7-1B-Q4_K_M/                 (+ mmproj f16)
-├── Ornith-1.5-9B-Q4_K_M/                    (+ mmproj BF16)          (+ mmproj f16)
-├── Ornith-1.5-35B-MTP-APEX-Compact/
-├── Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive/  (+ mmproj f16)
-├── Ternary-Bonsai-2-27B-gguf/             # Bonsai 2 (PTQ1_0/mmproj)
-├── unsloth_Qwen3.6_35B_A3B_MTP/           # usado por 8 entries Qwen3.6
-├── Xing4.0-29B-A4B-Q4_K_M/
-└── gemma-4-12B-it-qat-UD-Q4_K_XL/         (+ mmproj F32)
+├── LFM2.5-24B-A2B-GGUF/                       # 14 GB  (entry base + Uncensored)
+├── LFM2.5-24B-A2B-Uncensored-LoRA/            # 24 MB  LoRA rank-1
+├── LFM3-Omni-2B-GGUF/                         # 1,3 GB (Q4_K_M + mmproj)
+├── Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive/  # 21 GB (+ mmproj f16)
+├── Qwen3.8-Flash-Next-GSQ-RCO-GGUF/           # 107 GB (Q2_0 e IQ3_XXS + mmproj)
+├── Qwen3.8-Flash-Next-Uncensored-LoRA/        # 304 MB LoRA
+├── Inkling-2-Mini-GGUF/                       # 18 GB  (+ mmproj + LoRA)
+├── Ternary-Bonsai-2-9B-gguf/                  # 2,5 GB (+ mmproj Q8_0)
+├── Ternary-Bonsai-2-9B-Uncensored-LoRA/       # 3,2 MB
+├── comfyui/                                   # 119 GB (symlink p/ XRAYLAB)
+├── gemma-4-12B-it-qat-UD-Q4_K_XL/             # 6,5 GB  SEM ENTRY (removida 2026-12-01)
+├── MiMo-V2.6-Distill-Qwen-9B-GGUF/            # 6,3 GB  SEM ENTRY (removida 2026-12-01)
+├── Ornith-1.5-9B-Q4_K_M/                      # 6,3 GB  SEM ENTRY (removida 2026-12-01)
+├── LFM2.5-24B-A2B-IQ2_M/                      # 7,1 GB  SEM ENTRY (removida 2026-12-01)
+├── Ternary-Bonsai-2-27B-gguf/ + -262k-GGUF/   # 6,6 GB  SEM ENTRY (removida 2026-12-01)
+├── Ternary-Bonsai-2-27B-Uncensored-LoRA/      # 9,3 MB  idem
+├── Ternary-Bonsai-2.5-27B-gguf/               # 6,4 GB  SEM ENTRY (removida 2026-12-01)
+└── Ternary-Bonsai-2.5-27B-Uncensored-LoRA/    # 8,3 MB  idem
 ```
 
 ### 4. Instalar o llama-swap (binário)
@@ -195,7 +211,7 @@ oraculo/
 
 ### Hardware compartilhado — autonomia sob demanda
 
-O Oráculo roda na **mesma GPU que a máquina de uso pessoal** (RTX 3060 12GB, que já divide VRAM com o display/Wayland). Por isso, o design é deliberadamente **request-driven, não autônomo**:
+O Oráculo roda na **mesma GPU que a máquina de uso pessoal** (RTX 3060 Ti 8 GB, que já divide VRAM com o display/Wayland — o desktop consome ~1,1 GiB, sobrando ~6,7 GiB para o modelo). Por isso, o design é deliberadamente **request-driven, não autônomo**:
 
 - **Nenhum agente roda sozinho em background enquanto o PC está em uso** — o design continua request-driven. A **única exceção** é o Hermes Agent (Nous Research), container `hermes` sob o porteiro `bin/hermes-gate.sh`: ele **só acorda com a tela bloqueada** (hyprlock) e sem jogo na GPU, e **para imediatamente** quando o humano volta — mesmo estado "jogo rodando → VRAM livre" que o gpu-shim e o sleep de 180 s do llama-swap já garantem no resto do stack (detalhes em `DOCKER.md` → seção hermes)
 - **O humano está sempre no loop**: modelos só carregam quando há requisição e são **descarregados após 5 min de ociosidade** (`ttl: 300` no llama-swap), devolvendo a VRAM
@@ -208,8 +224,8 @@ O Oráculo roda na **mesma GPU que a máquina de uso pessoal** (RTX 3060 12GB, q
 O stack é dimensionado para **1 usuário por vez**: cada entry sobe com
 `-np 1` e o swap mantém um único modelo carregado. `np>1` existe no config
 apenas como exemplo comentado, para modelos pequenos — dobrar slots exige
-dobrar KV cache/VRAM, o que a RTX 3060 12 GB não comporta nos modelos
-grandes daqui.
+dobrar KV cache/VRAM, o que a RTX 3060 Ti (8 GB, ~6 GiB de orçamento)
+não comporta em **nenhum** modelo do zoo atual.
 
 ---
 
@@ -360,12 +376,15 @@ contexto CUDA) e o próximo chat recarrega o LLM sozinho.
 Liberação manual: `./manage.sh unload` (só o LLM) ou `./manage.sh unload
 --hard` (para também o ComfyUI e zera os ~150 MiB de contexto CUDA).
 `./manage.sh vram` mostra o mapa: total/usado/livre + todos os processos da
-GPU. **Nunca dá para chegar a 12 GiB**: o desktop (Hyprland + browsers +
-terminais, ~540 MiB) só sai parando a sessão gráfica (`systemctl isolate
-multi-user.target`) e o driver reserva ~320 MiB permanentes — teto medido:
-~10,8 GiB livres com o desktop ativo e ~11,6 GiB headless. Medições de
-2026-11-09 (12288 MiB totais): LLM 10460, desktop 540, reserva do driver
-~320, ComfyUI 104-220.
+GPU. **Nunca dá para chegar a 8 GiB**: o desktop (Hyprland + browsers +
+steam + terminais + easyeffects, ~1,0-1,2 GiB) só sai parando a sessão
+gráfica (`systemctl isolate multi-user.target`) e o driver reserva ~320 MiB
+permanentes — teto medido: ~6,7-6,9 GiB livres com o desktop ativo e
+~7,6 GiB headless. Medições de 2026-12-01 (8192 MiB totais): ComfyUI
+contexto CUDA 104-220, desktop ~1,0-1,2 GiB, **6712 MiB livres idle**.
+**Consequência**: a geração de imagem (Qwen-Image int8 + VAE, pico ~8,3 GiB
+livres) deixou de caber — o `FREE_THRESHOLD_MIB` do gpu-shim foi corrigido
+de 8192 para 6400; geração agora sai do caminho do LLM mas tende a OOM.
 
 Detalhes (modelos, workflows, mapeamento de nós): `DOCKER.md` e
 `models/MODELS_INSTALL.md`.
@@ -403,33 +422,37 @@ carregado (ttl de 5 min). Também funciona sem `watch`, para consulta única.
 
 ## Modelos Disponíveis
 
-Fonte de verdade: [`llama-swap/config.yaml`](llama-swap/config.yaml)
-(16 entries em 2026-10-30: 12 stock/pdcache + 2 bonsai PrismML + 2 bonsai-ada).
+Fonte de verdade: [`llama-swap/config.yaml`](llama-swap/config.yaml) —
+**13 entries** (2026-12-01: 9 stock/pdcache + 2 Strata + 2 PrismML).
 
-Medições **pós-unlock** (2026-10-26, gpu-unlock BF16 ativo): decode = 200
-tokens gerados com ctx ~0; prefill = prompt sintético @2k (`n_predict=1`);
-VRAM = pico `nvidia-smi` (total, incl. ~800 MiB do display) na carga real
-@128k. Decode @ctx longo tende a cair nos híbridos (curvas em
-[`benchmarks/`](benchmarks/)).
+Medições feitas **nesta máquina em 2026-12-01** (RTX 3060 Ti 8 GB), por carga
+real no serving (request de ~1,6-2k tokens, `nvidia-smi` amostrado a 1 Hz,
+desktop ativo ~1,1 GiB). "Processo" = VRAM do container do modelo (sem o
+desktop); o orçamento vigente é **~6 GiB de processo**. Os números da 3060
+12 GB estão no histórico do git/`AGENTS.md`.
 
-| Entry | Ctx | Decode | Prefill @2k | VRAM | Categorias | Notas |
-|-------|-----|--------|-------------|------|------------|-------|
-| Qwen3.6_35B_A3B | 131072 | ~35 tok/s | ~1000 tok/s | 11200 MiB | SmallMoE | thinking + head MTP (aceitação ~57%); multimodal; **única entry Qwen3.6** (Code/It_* removidas 2026-10-26) |
-| Qwen3.6_35B_A3B_Hauhau_Aggressive | 131072 | ~41 tok/s | ~1100 tok/s | 11240 MiB | SmallMoE + Uncensored | multimodal; sem MTP |
-| LFM2.5_24B_A2B | 131072 | ~46 tok/s | ~1640 tok/s | 10602 MiB | SmallMoE | raciocínio agêntico; temp 0.1/top-k 50/rep 1.05 |
-| LFM2.5_24B_A2B_IQ2_M | 131072 | **~106 tok/s** | ~2960 tok/s | 10632 MiB | SmallMoE + SuperCompressed | 100% GPU (7,5 GB); **o mais rápido do zoo** |
-| MiniCPM-V_4.7_35B | 131072 | ~36 tok/s | ~1150-1620 tok/s | 10598 MiB | SmallMoE | multimodal; visão validada; ncmoe 32 + ub 4096 |
-| MiniCPM-V_4.7_35B_Uncensored | 131072 | — | — | ~10455 MiB | SmallMoE + Uncensored | MESMA receita da 35B + LoRA AtomicChat rank-1 (106 MB); visão intacta |
-| LFM2.5_24B_A2B_Uncensored | 131072 | ~29-31 tok/s | — | ~10600 MiB | SmallMoE + Uncensored | MESMA receita da base + LoRA AtomicChat rank-1 (24 MB) |
-| Ornith1.5_35B_MTP | 131072 | ~32 tok/s | ~1140 tok/s | 11564 MiB | SmallMoE | multimodal; MTP self-draft (aceitação ~38%); agêntico |
-| Flint_40B_A2.5B | 131072 | ~41 tok/s | ~1300 tok/s | 10734 MiB | SmallMoE | código agêntico; texto puro; ub 4096 (calibração) |
-| Gemma4_12B | 131072 | ~40 tok/s | ~1250 tok/s | 9314 MiB | Tiny | multimodal (visão + áudio nativo); QAT; thinking |
-| Ornith1.5_9B | 131072 | ~58 tok/s | ~1600 tok/s | 10244 MiB | Tiny | multimodal; MTP self-draft n=2; agêntico |
-| MiMo2.6_9B | 131072 | ~53 tok/s | ~1615 tok/s | 9508 MiB | Tiny | multimodal; reasoning separado |
-| bonsai-27b-ada | 262144 | ~38-52 tok/s | ~205-500 tok/s | ~10,7 GB | SuperCompressed | PTQ1_0 ternário; engine bonsai-ada (MTP ~69-91% + KV tiered, janela 262k) |
-| bonsai-27b-ada-uncensored | 262144 | ~43-50 tok/s | — | 11194 MiB | SuperCompressed + Uncensored | MESMA receita da ada + LoRA AtomicChat rank-1 (9,7 MB; refusals 0%) |
-| bonsai-9b | 196608 | ~84 tok/s | ~1530 tok/s | 10870 MiB | SuperCompressed | PTQ1_0 ternário; KV bf16 @192k; visão validada |
-| bonsai-9b-uncensored | 196608 | ~78 tok/s | ~1560 tok/s | 10886 MiB | SuperCompressed + Uncensored | LoRA AtomicChat rank-1 (3,2 MB); thinking pesado |
+| Entry | Ctx | Decode | Prefill @2k | Processo | Categorias | Notas |
+|-------|-----|--------|-------------|----------|------------|-------|
+| Qwen3.6_35B_A3B_Hauhau_Aggressive | 131072 | ~44 t/s | ~1300 t/s | 5804 MiB | SmallMoE + Uncensored | multimodal; `-ncmoe 37 -ub 1536`; sem MTP |
+| LFM2.5_24B_A2B | 131072 | ~47-53 t/s | ~2230-2650 t/s | 5958 MiB | SmallMoE | raciocínio agêntico; ncmoe 99 + moe-cache 3584; temp 0.1/top-k 50/rep 1.05 |
+| LFM2.5_24B_A2B_Uncensored | 131072 | ~41 t/s | ~2160 t/s | ~5960 MiB | SmallMoE + Uncensored | MESMA receita + LoRA AtomicChat rank-1 (24 MB) |
+| LFM2.5_24B_A2B_2G | 131072 | ~40 t/s | ~690 t/s | 1822 MiB | SmallMoE | receita p/ **PC externo de 2 GB** (`-ncmoe 40 -ub 256`); janela 131k inteira |
+| Strata_Q2_0 | 131072 | **~69 t/s** | ~815 t/s | ~6,0 GiB | SmallMoE | Flash-Next BASE Q2_0 na engine Strata; `--vision cpu`; o mais rápido do zoo |
+| Strata_IQ3_XXS | 131072 | ~57 t/s | ~717 t/s | ~6,4 GiB | SmallMoE | Flash-Next BASE IQ3_XXS no Strata (sem visão); entry mais apertada em VRAM |
+| Qwen3.8_Flash_Next_IQ2_0_Uncensored | 131072 | ~14 t/s | ~320 t/s | 5564 MiB | SmallMoE + Uncensored | Flash-Next Q2_0 + LoRA AtomicChat (318 MB); `-ncmoe 49 -ub 1024` |
+| Qwen3.8_Flash_Next_IQ3_XXS_Uncensored | 131072 | ~13 t/s | ~245 t/s | 6050 MiB | SmallMoE + Uncensored | mesma receita na IQ3_XXS (`-ub 512`); mais lento, mais qualidade |
+| Inkling2_Mini | 131072 | ~12 t/s | ~68 t/s | 5086 MiB | SmallMoE | looped MoE 26,4B/3,4B ativos; visão nativa; `-ub 28`; moe-cache 1024 |
+| Inkling2_Mini_Uncensored | 131072 | ~10 t/s | ~65 t/s | ~5,1 GiB | SmallMoE + Uncensored | MESMA receita + LoRA AtomicChat rank-1 (43,8 MB) |
+| bonsai-9b | 131072 | **~124-141 t/s** | ~2010-2160 t/s | ~4,3 GiB | SuperCompressed | PTQ1_0 ternário; KV **q4_0** @131k; visão validada |
+| bonsai-9b-uncensored | 131072 | ~132 t/s | ~2110 t/s | ~4,4 GiB | SuperCompressed + Uncensored | LoRA AtomicChat rank-1 (3,2 MB); thinking pesado |
+| LFM3_Omni_2B | 131072 | **~239 t/s** | ~7830 t/s | ~1,2 GiB | Edge | omni-modal 2B (texto+imagem+vídeo+áudio); a menor pegada do zoo |
+
+> **Removidos em 2026-12-01** (troca de placa 12 GB → 8 GB; GGUFs mantidos no
+> disco, receitas no git): `Gemma4_12B`, `Ornith1.5_9B`, `MiMo2.6_9B` (densos
+> de 9-12B: pesos 4956-6390 MiB + KV não fecham 6 GiB), `bonsai-27b-ada*` e
+> `bonsai-2.5-27b*` (ternários 27B: pesos 5668-5826 MiB + KV > orçamento) e
+> `LFM2.5_24B_A2B_IQ2_M` (100% GPU, pedia 7178 MiB no buffer CUDA0).
+> Justificativas linha a linha no `AGENTS.md`.
 
 > Podados em 2026-10-30 a pedido do owner (~156 GB liberados): batch
 > qwen3_5_moe (Sage-A1.5/Apodex/Nex-N2.5/BigBang), Nemotron-3.5-Bolt-74B,
@@ -443,16 +466,19 @@ Por **modelo** (não por entry); um modelo pode ter mais de uma categoria.
 Detalhes e justificativas em [`AGENTS.md`](AGENTS.md#categorias-de-modelos-por-modelo-não-por-entry).
 
 - **SmallMoE** (MoE com offload de experts p/ RAM): LFM2.5-24B-A2B,
-  MiniCPM-V 4.7 35B, Qwen3.6-35B, Ornith-1.5-35B, Flint-40B
-  (Sage/Apodex/Nex/BigBang/Nemotron/Xing removidos — ver AGENTS.md;
-  Raon-1 mini bloqueado: sem suporte no llama.cpp; K2-Horizon removido:
-  contexto máx. 40k < floor 128k)
-- **Tiny** (cabem 100% na VRAM em ~4-bit): Gemma4-12B, Ornith-1.5-9B,
-  MiMo-V2.6-9B
-- **SuperCompressed** (sub-Q4_K_M e 100% VRAM): LFM2.5-24B-A2B (IQ2_M),
-  Bonsai 2 27B (na engine ada), Bonsai 2 9B (PTQ1_0 ternários)
+  Qwen3.6-35B Hauhau, Qwen3.8-Flash-Next (Strata nas base, llama.cpp nas
+  uncensored), Inkling-2-Mini (Sage/Apodex/Nex/BigBang/Nemotron/Xing
+  removidos — ver AGENTS.md; Raon-1 mini bloqueado: sem suporte no
+  llama.cpp; K2-Horizon removido: contexto máx. 40k < floor 128k)
+- **Tiny** (cabem 100% na VRAM em ~4-bit): **vazia desde 2026-12-01** —
+  nenhum denso de 9-12B em Q4 cabe em ~6 GiB. Gemma4-12B, Ornith-1.5-9B e
+  MiMo-V2.6-9B foram removidos com a troca de placa.
+- **SuperCompressed** (sub-Q4_K_M e 100% VRAM): Bonsai 2 9B (PTQ1_0
+  ternário, 4,3 GiB — base e Uncensored). Os 27B ternários (bonso 2 e 2.5)
+  e a variante IQ2_M da LFM foram removidos em 2026-12-01.
 - **Uncensored**: Qwen3.6-35B Hauhau, LFM2.5-24B Uncensored,
-  MiniCPM-V 4.7 35B Uncensored, Bonsai 27B Uncensored (ada), Bonsai 9B Uncensored
+  Qwen3.8-Flash-Next Uncensored (Q2_0 e IQ3_XXS), Inkling-2-Mini
+  Uncensored, Bonsai 9B Uncensored
 
 ### IZ — Índice Zoo (métrica de desempenho, 0-100+)
 
@@ -484,28 +510,25 @@ na zona não-usável derruba a nota para <25 — o outro fator não salva.
 
 | # | Entry | Decode | t p/ ler a janela | **IZ** | O que limita |
 |---|---|---|---|---|---|
-| 1 | MiniCPM-V_4.7_1B | 248 t/s | 12,6 s (128k) | **160,7** | — (superior) |
-| 2 | LFM2.5_24B_A2B_IQ2_M | 106 t/s | 44,3 s (128k) | **96,8** | prefill quase excelente |
-| 3 | Ornith1.5_9B | 58 t/s | 81,9 s | **79,0** | decode |
-| 4 | Qwen3.5_9B_HauhauCS | 55 t/s | 72,8 s | **77,5** | decode |
-| 5 | MiMo2.6_9B | 53 t/s | 81,2 s | **76,5** | decode |
-| 6 | bonsai-9b-uncensored | 78 t/s | 126,0 s (192k) | **75,5** | prefill |
-| 7 | bonsai-9b | 84 t/s | 128,5 s (192k) | **74,9** | prefill |
-| 8 | Gemma4_12B | 40 t/s | 104,9 s | **70,0** | decode |
-| 9 | LFM2.5_24B_A2B | 46 t/s | 79,9 s | **67,0** | decode |
-| 10 | Flint_40B_A2.5B_Uncensored | 43 t/s | 148,9 s | **61,0** | equilibrado-médio |
-| 11 | Flint_40B_A2.5B | 41 t/s | 100,8 s | **57,0** | decode |
-| 12 | Qwen3.6_35B_A3B_Hauhau_Aggressive | 41 t/s | 119,2 s | **57,0** | decode |
-| 13 | Apodex1.1_35B | 39 t/s | 139,4 s | **53,0** | decode |
-| 14 | BigBangv1_35B | 37 t/s | 135,1 s | **49,0** | decode |
-| 15 | NexN2.5_35B | 36 t/s | 145,6 s | **47,0** | decode |
-| 16 | MiniCPM-V_4.7_35B | 36 t/s | 114,5 s | **47,0** | decode |
-| 17 | Qwen3.6_35B_A3B | 35 t/s | 131,1 s | **45,0** | decode |
-| 18 | SageA1.5_35B | 34 t/s | 131,1 s | **43,0** | decode |
-| 19 | Ornith1.5_35B_MTP | 32 t/s | 115,0 s | **39,0** | decode |
-| 20 | Xing4.0_29B_A4B | 28 t/s | 226,0 s | **31,0** | fraco nos dois |
-| 21 | bonsai-27b | 27 t/s | 247,3 s | **29,0** | fraco nos dois |
-| 22 | Nemotron3.5_Bolt_74B | 19 t/s | 234,1 s | **19,0** | **não usável** (decode < 25) |
+| 1 | LFM3_Omni_2B | 239 t/s | 16,7 s | **148,0** | — (2B omni, sobra tudo) |
+| 2 | bonsai-9b | 141 t/s | 60,6 s | **131,0** | prefill |
+| 3 | bonsai-9b-uncensored | 132 t/s | 62,1 s | **121,7** | prefill |
+| 4 | LFM2.5_24B_A2B | 53 t/s | 58,8 s | **71,2** | decode |
+| 5 | Strata_Q2_0 | 69 t/s | 160,8 s | **56,1** | ingestão da janela |
+| 6 | LFM2.5_24B_A2B_Uncensored | 41 t/s | 60,8 s | **53,1** | decode |
+| 7 | Qwen3.6_35B_A3B_Hauhau_Aggressive | 45 t/s | 103,1 s | **52,8** | decode |
+| 8 | Strata_IQ3_XXS | 57 t/s | 182,8 s | **47,5** | ingestão da janela |
+| 9 | LFM2.5_24B_A2B_2G | 40 t/s | 190,8 s | **32,3** | prefill (receita de 2 GB) |
+| 10 | Qwen3.8_Flash_Next_IQ2_0_Uncensored | 14 t/s | 398 s | **3,0** | **não usável** (decode < 25) |
+| 11 | Qwen3.8_Flash_Next_IQ3_XXS_Uncensored | 13 t/s | 524 s | **2,0** | **não usável** |
+| 12 | Inkling2_Mini | 12 t/s | 1928 s | **0,5** | **não usável** (prefill ~68 t/s) |
+| 13 | Inkling2_Mini_Uncensored | 10 t/s | 2007 s | **0,4** | **não usável** |
+
+> O IZ depende do prefill: com 8 GiB os MoE têm TODOS os experts na RAM, e o
+> ubatch pequeno (exigido pelo compute buffer) derruba o prefill — daí
+> Inkling e as Flash-Next uncensored ficarem abaixo do uso conversacional de
+> janela cheia. Elas continuam no zoo pelas capacidades (uncensored do
+> Flash-Next, visão do Inkling), não pela velocidade.
 
 > Calculada com os números pós-unlock da tabela acima (prefill @2k —
 > otimista: híbridos degradam com o contexto; as curvas reais estão em
@@ -554,8 +577,8 @@ docker logs ls-<Modelo>
 Flake **recorrente** observado na validação e2e (task 007): a primeira carga
 de um modelo após `./manage.sh start` falha às vezes com
 `upstream command exited prematurely` (o `docker run` sai com `code=125`);
-modelos afetados entre sessões: `Ornith1.5_9B_MTP`, `bonsai-27b`,
-`Gemma4_12B`. Em parte das ocorrências o retry/health-check seguinte
+modelos afetados entre sessões: `bonsai-27b`, `Gemma4_12B`. Em parte
+das ocorrências o retry/health-check seguinte
 recupera sozinho; nas demais, o sucesso só vem em sessão posterior.
 **Causa indeterminada** — a hipótese de container órfão por conflito de nome
 foi enfraquecida pelo log (o start já executa `docker rm -f ls-<Modelo>`

@@ -36,7 +36,16 @@ UPSTREAM_PORT = "8189"
 LLAMA_SWAP_UNLOAD = "http://127.0.0.1:8081/unload"
 LISTEN_HOST, LISTEN_PORT = "127.0.0.1", 8188
 UI_ORIGIN_PORT = "8188"          # Origin da UI nativa do ComfyUI
-FREE_THRESHOLD_MIB = 8192        # pico do DiT + VAE coube em ~8,3 GiB livres
+# TROCA DE PLACA 2026-12-01: RTX 3060 12 GB -> 3060 Ti 8 GB (8192 MiB
+# totais). O limiar antigo (8192, = pico do DiT+VAE em ~8,3 GiB) virou
+# INALCANÇÁVEL: com 8 GiB de placa o shim descarregava o LLM em TODA
+# geração e ainda esperava os 45 s. Agora 6400 MiB: com o LLM dormindo
+# (sleep 180 s) ou descarregado a VRAM livre medida é ~6,7 GiB, então o
+# caminho normal (só flush do /free) passa direto; com LLM acordado
+# (~0,6-1,0 GiB livres) o unload dispara como antes. ATENÇÃO: o pico do
+# Qwen-Image int8 + VAE (~8,3 GiB) NÃO cabe mais nesta placa — geração de
+# imagem tende a OOM depois do unload (ver AGENTS.md, regra 8).
+FREE_THRESHOLD_MIB = 6400
 CHECK_INTERVAL_S = 2.0           # cache da leitura de VRAM
 WAIT_AFTER_UNLOAD_S = 45         # teto de espera pela VRAM pós-unload
 STABLE_POLLS = 6                 # leituras estáveis (0,5 s) encerram a espera

@@ -7,6 +7,15 @@ efêmero por modelo). Os parâmetros de cada modelo vivem em
 `models.ini` está **desativado/histórico** (mantido no repo só como
 referência do serviço `llama-cpp` removido).
 
+> **ORÇAMENTO VIGENTE (2026-12-01, RTX 3060 Ti 8 GB): o processo do modelo
+> tem de caber em ~6 GiB.** As receitas abaixo foram escritas para a 3060
+> 12 GB (~10 GiB de processo). Antes de seguir uma delas, confira na tabela
+> de modelos do [`../AGENTS.md`](../AGENTS.md) se aquele modelo está no zoo:
+> **Gemma4_12B, Ornith1.5_9B, MiMo2.6_9B, LFM2.5_24B_A2B_IQ2_M, bonsai-27b-ada*
+> e bonsai-2.5-27b* foram removidos** por não caberem em 8 GB (GGUFs
+> mantidos no disco). Reativar = re-medir `-ncmoe`/`-ngl`/ctx e a VRAM real.
+
+
 ---
 
 ## Estrutura

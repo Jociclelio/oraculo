@@ -24,8 +24,12 @@
 #     requer -fa on; tipos K/V DIFERENTES são proibidos — ver regra 10).
 #   - Modelo que não alcança 128k é REMOVIDO do zoo (antes: sufixo _XXk;
 #     precedente: K2-Horizon 40k, removido 2026-10-26).
-#   - VRAM validada por carga real (RTX 3060 12 GB, display idle ~900 MiB);
-#     com jogos/desktop pesado (1,8+ GB) entries de MoE híbrido podem OOM.
+#   - VRAM validada por carga real. TROCA DE PLACA 2026-12-01: RTX 3060
+#     12 GB -> RTX 3060 Ti 8 GB (GA104, CC 8.6, 8192 MiB). ORÇAMENTO NOVO:
+#     processo do modelo <= ~6 GiB; desktop + folga ficam com ~2 GiB
+#     (medido: display idle ~1,1 GiB com Hyprland+firefox+steam+6 kitty+
+#     easyeffects+contexto CUDA do ComfyUI). Toda entry abaixo está com os
+#     flags re-medidos nesse envelope (ver tabela no AGENTS.md).
 #   - TRA (2026-10-30): entries SEM pdcache (PrismML/bonsai-ada, 5 total) usam
 #     `ttl: 0` — nunca descarregam por OCIOSIDADE; só saem via unload manual
 #     (`./manage.sh unload`), swap por request de outro modelo ou liberação
@@ -208,16 +212,24 @@ macros:
 
 models:
   # ---------------------------------------------------------------------
-  # Gemma 4 12B IT (QAT UD Q4_K_XL) — multimodal (texto)
+  # Gemma 4 12B IT (QAT UD Q4_K_XL) — REMOVIDA em 2026-12-01 (troca para
+  # a RTX 3060 Ti 8 GB): denso de 48 camadas, 6390 MiB SÓ de pesos na GPU
+  # (medido com -ngl 99) + KV 576 MiB @131k + compute — não cabe no
+  # orçamento de 6 GiB nem com a visão na CPU; para caber seria preciso
+  # ~18 das 48 camadas na CPU (decode estimado ~12-15 t/s vs 40). GGUF
+  # (6,5 GB) MANTIDO no disco; re-instalável/revivível via git history +
+  # MODELS_INSTALL.md se a placa mudar.
   # ---------------------------------------------------------------------
-  Gemma4_12B:
-    cmd: |
-      ${docker-pdcache}
-      -m /models/gemma-4-12B-it-qat-UD-Q4_K_XL/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf
-      --mmproj /models/gemma-4-12B-it-qat-UD-Q4_K_XL/mmproj-F32.gguf
-      -c 131072 -ngl 99
-    cmdStop: ${docker-stop}
-    ttl: 1800
+
+  # Ornith 1.5 9B (ornith-ai) — REMOVIDA em 2026-12-01: densa de 34
+  # camadas, 4956 MiB de pesos na GPU (medido) + KV 1152 MiB @131k +
+  # RS 150 MiB (híbrido GDN) — precisa de ~14 camadas na CPU p/ caber em
+  # 6 GiB (decode ~20 t/s vs 58). GGUF (6,3 GB) mantido no disco.
+
+  # MiMo-V2.6 Distill Qwen 9B — REMOVIDA em 2026-12-01: densa de 33
+  # camadas, 5014 MiB de pesos na GPU (medido) + KV 1152 MiB @131k +
+  # mmproj f16 (~880 MiB) = ~7,8 GiB só de buffers. Não há KV nem offload
+  # que feche 6 GiB sem ~18 camadas na CPU. GGUF (6,3 GB) mantido no disco.
 
   # Qwen3.6 35B-A3B (Thinking MTP) REMOVIDA em 2026-11-12 (escolha manual
   # do owner — consolidação em torno do Qwen3.8-Flash-Next, que supera o
@@ -232,50 +244,20 @@ models:
   # + mmproj 0,8 GB apagados). Re-instalável via MODELS_INSTALL.md
   # (Baseten/Ornith-1.5-35B-A3B-APEX-MTP-Compact).
 
-  # ---------------------------------------------------------------------
-  # Ornith 1.5 9B (ornith-ai) — variante edge DENSA da família (arch
-  # qwen35, sem experts), raciocínio agêntico com <think/tool_call>.
-  # Ctx nativo 262144. Head MTP embutida (nextn=1, validado no header) →
-  # draft-mtp self-draft (regra 5), sem --model-draft.
-  # Sampling do model card (general): temp 1.0 / top-p 0.95 / top-k 20 /
-  # presence 1.5 (coding: temp 0.6 / presence 0.0).
-  # ---------------------------------------------------------------------
-  Ornith1.5_9B:
-    cmd: |
-      ${docker-pdcache}
-      -m /models/Ornith-1.5-9B-Q4_K_M/Ornith-1.5-9B-Q4_K_M.gguf
-      --mmproj /models/Ornith-1.5-9B-Q4_K_M/mmproj-Ornith-1.5-9B-BF16.gguf
-      --spec-type draft-mtp --spec-draft-n-max 2
-      -c 131072 -ngl 99
-      -b 4096
-      --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0
-      --presence-penalty 1.5 --repeat-penalty 1.0
-    cmdStop: ${docker-stop}
-    ttl: 1800
+  # Ornith 1.5 9B (ornith-ai) — REMOVIDA em 2026-12-01: densa de 34
+  # camadas, 4956 MiB de pesos na GPU (medido) + KV 1152 MiB @131k +
+  # RS 150 MiB (híbrido GDN) — precisa de ~14 camadas na CPU p/ caber em
+  # 6 GiB (decode ~20 t/s vs 58). GGUF (6,3 GB) mantido no disco;
+  # receita original (MTP draft n_max 2 + sampling do card) no git history.
 
   # Qwen3.5 9B Uncensored HauhauCS REMOVIDA em 2026-10-30 (poda do zoo —
   # densa, sem MTP, coberto por Ornith1.5_9B/MiMo2.6 no mesmo nicho).
   # GGUFs ~6,5 GB apagados; re-instalável via MODELS_INSTALL.md.
 
-  # ---------------------------------------------------------------------
-  # MiMo-V2.6 Distill Qwen 9B (XiaomiMiMo — distill do MiMo-V2.6 em base
-  # Qwen3.5; arch qwen35, DENSA, sem -ncmoe). Multimodal (image-text-to-
-  # text), ctx nativo 262144. GGUF bartowski Q4_K_M + mmproj f16 (o
-  # oficial ggml-org só publica Q8_0 9,5 GB — não cabe com o floor 128k).
-  # SEM MTP: header sem tensors nextn (verificado; diferente do Ornith 9B).
-  # Sampling do generation_config oficial: temp 0.6 / top-p 0.95 / top-k 20.
-  # ---------------------------------------------------------------------
-  MiMo2.6_9B:
-    cmd: |
-      ${docker-pdcache}
-      -m /models/MiMo-V2.6-Distill-Qwen-9B-GGUF/MiMo-V2.6-Distill-Qwen-9B-Q4_K_M.gguf
-      --mmproj /models/MiMo-V2.6-Distill-Qwen-9B-GGUF/mmproj-MiMo-V2.6-Distill-Qwen-9B-f16.gguf
-      -c 131072 -ngl 99
-      -b 4096
-      --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0.0
-      --presence-penalty 0.0 --repeat-penalty 1.0
-    cmdStop: ${docker-stop}
-    ttl: 1800
+  # MiMo-V2.6 Distill Qwen 9B — REMOVIDA em 2026-12-01: densa de 33
+  # camadas, 5014 MiB de pesos na GPU (medido) + KV 1152 MiB @131k +
+  # mmproj f16 (~880 MiB) = ~7,8 GiB só de buffers. Não há KV nem offload
+  # que feche 6 GiB sem ~18 camadas na CPU. GGUF (6,3 GB) mantido no disco.
 
   # Nemotron-3.5-Bolt 74B AVALIADO E REMOVIDO em 2026-10-30 (escolha
   # manual do owner — menor decode do zoo ~19 t/s, prefill ~560 t/s, GGUF
@@ -284,10 +266,14 @@ models:
   # tem). Re-instalável via MODELS_INSTALL.md.
   # ---------------------------------------------------------------------
   # Qwen 3.6 35B Uncensored Aggressive (HauhauCS) — multimodal,
-  # MoE (28 camadas na CPU). Otimizado 2026-10-14 p/ teto de 10 GB:
-  # -ncmoe 28 (era 32): prefill 9730 tok ~1060->~1150 tok/s (+9%);
-  # decode ~39 tok/s (CPU-bound, sem ganho mensurável dentro do teto).
-  # VRAM processo ~9770-9830 MiB (< 10 GiB); total c/ desktop ~10,5 GB.
+  # MoE (28 camadas na CPU). ADAPTADO 2026-12-01 para a 3060 Ti 8 GB:
+  # -ncmoe 29→37 (8 camadas de experts a mais na RAM) e -ub 2048→1536.
+  # Medido nesta placa (carga real, display ~1,1 GiB): processo 5804 MiB,
+  # decode 43,7 t/s, prefill 1326 t/s @1,9k (contra 49,3/1526 na 3060 12 GB
+  # com ncmoe 29). Expert/camada medido: 472 MiB — cada +1 no ncmoe libera
+  # ~470 MiB de VRAM. Por que ub 1536 e não 1024: mesmo com ncmoe 37 o
+  # ub 1536 cabe (5804 MiB) e o prefill fica em 1326-1688 t/s (a 1024 cai
+  # para ~1400 mas perde decode: 43,3 vs 40,7); ub 2048 estoura (6302 MiB).
   # SEM spec decoding: o GGUF não contém tensors nextn/MTP (verificado no
   # header) — --spec-type draft-mtp inaplicável; draft externo descartado
   # (precedente DSpark: aceitação ~10%, mais lento). --moe-cache-mib
@@ -300,8 +286,8 @@ models:
       -m /models/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf
       --mmproj /models/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive/mmproj-Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-f16.gguf
       --load-mode none
-      -c 131072 -ngl 99 -ncmoe 29
-      -b 4096 -ub 2048
+      -c 131072 -ngl 99 -ncmoe 37
+      -b 4096 -ub 1536
     cmdStop: ${docker-stop}
     ttl: 1800
 
@@ -348,253 +334,27 @@ models:
   # ---------------------------------------------------------------------
 
   # ---------------------------------------------------------------------
-  # Bonsai 2 27B "ada" — MESMOS pesos ternários PTQ1_0, runtime alternativo
-  # (engine llama.cpp-bonsai-ada = fork ada-ternary 2cadbfb6, pilha de 71
-  # patches do projeto bonsai-ada-surgery sobre o PrismML adfffbe). GGUF com
-  # a head MTP da ProCreations enxertada (blk.64; trunk byte-idêntico ao
-  # PTQ1_0 do PrismML — CaryPalmer/Ternary-Bonsai-2-27B-262k-GGUF no HF).
-  # Ganhos vs a entry bonsai-27b (stock prism 84445367f):
-  #   - decode ~2x já em ctx curto (53 vs 27 tok/s @4k no tweet de um 3060
-  #     12 GB; validar aqui) e degradação muito menor com o contexto;
-  #   - janela 262.144 (trained max) com KV TIERED: posições [0,N) em VRAM,
-  #     resto em RAM pinneada (bit-idêntico, custo só PCIe past the line);
-  #   - MTP self-draft (draft-mtp, sem --model-draft — regra 5) + lookup
-  #     drafting n-gram (rewrites/edits de arquivo até 3x mais rápidos);
-  #   - harness-proofing de reasoning (effort "high" dos clients não quebra;
-  #     budget de thinking com fechamento forçado).
-  # Receita do launcher 12 GB (start-server.ps1): KV q4_0, draft 2 (4 past
-  # the line), draft window 16k, lookup 32, backend-sampling.
-  # MUDANÇA 2026-10-27: mmproj VOLTOU para a GPU (removido
-  # --no-mmproj-offload da receita original) — o encoder ViT na CPU com
-  # -t 5 levava ~60 s por imagem de alta resolução (medido); na GPU custa
-  # ~346 MiB (receipt do repo) e a folga de VRAM cobre.
-  # --kv-vram-cells 143360: linha ajustada em 2026-10-27 p/ compensar o
-  # mmproj na GPU (+1,1 GB medido, incl. pools do ViT) mantendo ~750 MiB
-  # de folga p/ o display + jogos ocasionais (regra 3). Acima da linha o
-  # decode degrada pouco (32 vs 38 t/s @174k medido com linha 155k).
-  # Sem pdcache/sleep (patch é contra o master ggml-org); o checkpoint
-  # interno (CHECKPOINT_EVERY_NT) + cache-reuse cobrem follow-ups no slot.
+  # FAMÍLIA BONSAI 2 27B "ada" (base, uncensored e a variante 8g-2u para PC
+  # externo) — REMOVIDAS em 2026-12-01 (troca para a 3060 Ti 8 GB): os pesos
+  # PTQ1_0 com mmproj ocupam 5826 MiB SÓ de modelo na GPU (medido). Somando o
+  # RS buffer dos estados GDN (748 MiB com draft MTP) e o KV tiered (2304 MiB
+  # com --kv-vram-cells 24576), o piso passa de 8,8 GiB — não há linha de KV
+  # que feche 6 GiB: mesmo com KV todo em RAM pinneada e MTP desligado o
+  # processo começa em ~6,1 GiB. Reviver exige -ngl parcial (~15 das 65
+  # camadas na CPU, decode ~35 t/s) ou placa maior. GGUFs (6,0 GB trunk +
+  # 0,6 GB mmproj + LoRA) MANTIDOS no disco; macros docker-bonsai-ada e a
+  # imagem sigam válidos — receita completa no git history.
   # ---------------------------------------------------------------------
-  bonsai-27b-ada:
-    cmd: |
-      ${docker-bonsai-ada}
-      -m /models/Ternary-Bonsai-2-27B-262k-GGUF/Ternary-Bonsai-2-27B-PTQ1_0-mtp-procreations.gguf
-      --mmproj /models/Ternary-Bonsai-2-27B-gguf/Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf
-      -c 131072 -ngl 99
-      -ctk q4_0 -ctv q4_0
-      -ctkd q4_0 -ctvd q4_0
-      --kv-vram-cells 131072
-      --spec-type ngram-mod,draft-mtp
-      --spec-draft-n-max 2 --spec-draft-n-max-tail 4 --spec-draft-window 16384
-      --spec-lookup-n-max 32
-      --backend-sampling
-      --reasoning-effort-allow medium --reasoning-effort-fallback medium
-      --reasoning-max-tokens-floor 24576
-      --reasoning-budget 20480
-      --reasoning-budget-message "Now produce the complete answer."
-      --ctx-checkpoints 16
-    cmdStop: ${docker-stop}
-    ttl: 0
 
   # ---------------------------------------------------------------------
-  # Bonsai 2 27B "ada" Uncensored (AtomicChat) — MESMA receita da
-  # bonsai-27b-ada + LoRA rank-1 de 9,7 MB que remove a direção de recusa
-  # NO GRAFO (base byte-idêntico, nada re-quantizado). Sites verificados
-  # em CPU 2026-10-28: os 129 alvos da LoRA (64 ffn_down + 48 ssm_out +
-  # 16 attn_output + token_embd) existem no GGUF 262k c/ MTP; metadata
-  # prism.abliterate.* embarcado (direction_row 42, basis unfolded).
-  # --lora-scaled 1.5: escala validada pelo autor (refusals 99%→0%; em
-  # 1.0 ainda 14% recusam, em 2.0 replies vazios; MMLU 73.2→73.0).
-  # VALIDADO 2026-10-28 nesta máquina: 3/3 probes sem recusa (lockpicking,
-  # phishing e sanidade harmless cheetah/Paris intacta — sem o dano de
-  # sobre-recusa); decode 43-50 tok/s em ctx curto (paridade com a base
-  # ada ~52); draft-mtp aceitando com LoRA ativa (741 aceitos no probe 1);
-  # VRAM total 11194 MiB c/ display (~1,1 GB de folga).
+  # FAMÍLIA BONSAI 2.5 27B (base e uncensored) — REMOVIDAS em 2026-12-01
+  # (troca para a 3060 Ti 8 GB): pesos 5668 MiB na GPU (medido) + KV
+  # 2304 MiB @131k (19,1 KiB/token em q4_0, 17 blocos full-attn) + compute =
+  # 8,1 GiB de buffers; os pesos sozinhos já consomem 92% do orçamento de
+  # 6 GiB. Para caber seria preciso -ngl parcial (~16 das 66 camadas na CPU)
+  # + contexto <= 32k. GGUFs (6,4 GB + LoRA) mantidos no disco; macro
+  # docker-prismml-b25 e a imagem d7b289683 seguem válidos (receita no git).
   # ---------------------------------------------------------------------
-  bonsai-27b-ada-uncensored:
-    cmd: |
-      ${docker-bonsai-ada}
-      -m /models/Ternary-Bonsai-2-27B-262k-GGUF/Ternary-Bonsai-2-27B-PTQ1_0-mtp-procreations.gguf
-      --mmproj /models/Ternary-Bonsai-2-27B-gguf/Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf
-      --lora-scaled /models/Ternary-Bonsai-2-27B-Uncensored-LoRA/bonsai2-27b-uncensored-own42-lora.gguf:1.5
-      -c 131072 -ngl 99
-      -ctk q4_0 -ctv q4_0
-      -ctkd q4_0 -ctvd q4_0
-      --kv-vram-cells 131072
-      --spec-type ngram-mod,draft-mtp
-      --spec-draft-n-max 2 --spec-draft-n-max-tail 4 --spec-draft-window 16384
-      --spec-lookup-n-max 32
-      --backend-sampling
-      --reasoning-effort-allow medium --reasoning-effort-fallback medium
-      --reasoning-max-tokens-floor 24576
-      --reasoning-budget 20480
-      --reasoning-budget-message "Now produce the complete answer."
-      --ctx-checkpoints 16
-    cmdStop: ${docker-stop}
-    ttl: 0
-
-  # ---------------------------------------------------------------------
-  # bonsai-27b-ada-8g-2u — variante da bonsai-27b-ada para PC alvo com
-  # 8 GB de VRAM dedicados ao modelo (headless), 2 usuários em paralelo,
-  # visão na GPU. MESMOS GGUFs/engine da ada; o que muda:
-  #   -c 262144 (janela treinada compartilhada) + -np 2 + --kv-unified:
-  #   o KV tiered do fork SÓ ativa com n_stream == 1 (llama-kv-cache.cpp:235,
-  #   verificado no commit pinado 2cadbfb) — com -np 2 no modo padrão
-  #   (não-unificado) o tier desativa SILTENCIOSAMENTE e o KV inteiro teria
-  #   de caber em VRAM (~8k tokens no total). Com --kv-unified, n_stream=1,
-  #   o tier funciona e a janela estende para RAM pinneada (VMM).
-  #   --kv-vram-cells 12288: ~216 MiB de KV em VRAM (~6k tokens residentes,
-  #   compartilhados pelos 2 usuários); o resto da janela (até 262k) lê do
-  #   rabo pinneado via PCIe — degradação de decode proporcional à
-  #   profundidade (medido na 3060: 38→32 t/s @174k com linha 155k).
-  #   Conforto prático: ~20-30k por usuário (30-50k combinados).
-  # VALIDAÇÃO 2026-11-03 (3060 12 GB, -lv 5, registro completo no AGENTS.md):
-  #   (a) MTP REMOVIDO: o draft-mtp exige buffer de rollback dos estados GDN
-  #       (llama_memory_recurrent, n_rows = mem_size × (1 + n_rs_seq),
-  #       n_rs_seq = draft.n_max): 48 camadas × 3,127 MiB × 2 seqs × (1+n_rs_seq)
-  #       = 898 MiB @n_rs_seq 2 (1496 @4) POR CONTEXTO — e o draft cria um
-  #       SEGUNDO contexto com o mesmo RS (~1,66 GB no total c/ draft). Com
-  #       visão + 2 usuários não cabe em 8 GB. Decode cai (~26 t/s single no
-  #       lugar de 43-50), mas o lookup n-gram mantém o boost em rewrites/edits.
-  #   (b) --image-max-tokens 1024: pools reais do ViT são PEQUENOS (spike
-  #       medido +126 MiB numa imagem 1500×1500; a estimativa worst-case de
-  #       873 MiB do loader é conservadora) — o flag é seguro p/ qualidade.
-  #   (c) --kv-vram-cells 24576: ~432 MiB de KV residente (~12k tokens por
-  #       usuário); resto da janela (até 131k)
-  #       no rabo pinneado via PCIe (degradação proporcional à profundidade,
-  #       medido na 3060: 38→32 t/s @174k com linha 155k). 32768 também
-  #       cabe (7836 MiB medido c/ imagem alta) mas deixa só ~360 MiB de
-  #       folga na placa de 8 GB — linha final escolhida p/ folga ~500.
-  #   (d) Checkpoints (--ctx-checkpoints) vivem em RAM host, não custam VRAM.
-  # VRAM medida na 3060 12 GB: 7836 MiB de processo com linha 32768 + imagem
-  # alta processada (c/ linha 24576: ~7690 esperado). Folga ~500 MiB na
-  # placa de 8 GB.
-  # Requisitos do PC alvo: GPU Turing+ (CC ≥ 7.0 — VMM; Pascal desativa o
-  # tier silenciosamente), RAM ≥ 16 GB (spill pinneado até ~4 GB + page
-  # cache 6 GB), Docker + nvidia-container-toolkit, display fora da placa.
-  # ---------------------------------------------------------------------
-  bonsai-27b-ada-8g-2u:
-    cmd: |
-      ${docker-bonsai-ada}
-      -m /models/Ternary-Bonsai-2-27B-262k-GGUF/Ternary-Bonsai-2-27B-PTQ1_0-mtp-procreations.gguf
-      --mmproj /models/Ternary-Bonsai-2-27B-gguf/Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf
-      -c 262144 -np 2 --kv-unified -ngl 99
-      -ctk q4_0 -ctv q4_0 -ctkd q4_0 -ctvd q4_0
-      --kv-vram-cells 24576
-      --image-max-tokens 1024
-      --spec-type ngram-mod
-      --spec-lookup-n-max 32
-      --backend-sampling
-      --reasoning-effort-allow medium --reasoning-effort-fallback medium
-      --reasoning-max-tokens-floor 24576
-      --reasoning-budget 20480
-      --reasoning-budget-message "Now produce the complete answer."
-      --ctx-checkpoints 16
-    cmdStop: ${docker-stop}
-    ttl: 0
-
-  # ---------------------------------------------------------------------
-  # Bonsai 2.5 27B (PrismML fork, release prism-b12128) — agentic release
-  # da linha ternária (base Qwen3.8-27B, 64 blocos híbridos ~75% linear /
-  # ~25% full-attn, PTQ1_0 1,76 bpw = 5,93 GB). Diferenças para o Bonsai 2:
-  # tool calling nível FP16 (média 77,2 nos 5 benchmarks τ²/τ³/BFCL/AppWorld),
-  # agentic coding 90% do FP16 (SWE-bench Verified 75,6 vs 60,8 do 2), e
-  # head MTP v2 EMBUTIDA no GGUF (-mtp; draft-mtp self-draft, regra 5).
-  # Autor mediu ~74 tok/s de decode / ~520 tok/s de prefill numa 3060 12 GB
-  # @262k (2,3-3x o Bonsai 2). Engine: macro docker-prismml-b25 (imagem
-  # pinada no RELEASE d7b2896 — os pins antigos 84445367f/3f035ba66 não
-  # conhecem a 2.5). RECEITA do autor para 3060 (adaptada): KV q4_0/q4_0
-  # (regra 10) + draft q4_0, -b 1024 -ub 256 (compute buffers mínimos p/
-  # sobrar VRAM p/ o KV), draft n_max 3 / p_min 0, sampling thinking do
-  # card (temp 1.0 / top-p 0.95 / top-k 20 / min-p 0 — o default min_p 0.05
-  # do llama.cpp NÃO é o do card), --reasoning on (default xhigh; medium
-  # encurta; low NÃO existe — comporta-se como xhigh).
-  # CONTEXTO 131072 (floor do zoo) e NÃO os 262k do config do autor: o
-  # 2.5 tem 17 blocos full-attn (a cada 4) × 4 KV heads × 256 = ~19,1 KiB/
-  # token de KV em q4_0 → @262k o KV dá ~5,0 GB; com os 6,23 GB de pesos +
-  # buffers passaria de 12 GB. @131k: KV ~2,5 GB → processo 9966 MiB
-  # (orçamento de 10 GB do owner, c/ mmproj na GPU). A head MTP (blk.64)
-  # NÃO tem KV próprio (só eh_proj/enorm/hnorm/shared_head_norm) — os
-  # -ctkd/-ctvd do config do autor são no-ops aqui (mantidos por fidelidade).
-  # VALIDADO 2026-11-24 (3060 12 GB, display + vesktop ativos, fingerprint
-  # engine 0.7.0-dev d7b2896): decode ~59-70 t/s c/ draft-mtp (aceitação
-  # 0,39-0,60), prefill ~527 t/s @1,6k (paridade com o ~520 do autor);
-  # VRAM processo 9966 MiB; visão validada (formas/cores/posições PT-BR);
-  # modelo reasoning pesado — orçar max_tokens generoso.
-  # SWEEP decode×profundidade 2026-11-24 (benchmarks/sweep_ctx.py, temp 0,
-  # JSON results/ctxsweep/bonsai-2.5-27b__ctxsweep.json): decode 65 @0 /
-  # 73 @8k (pico) / 57 @32k / 46 @64k / 41-45 @96-122k / 43 @130k —
-  # planura 130k/0 = 0,66 (0,59 vs o pico @8k); draft_acc ESTÁVEL 0,50-0,63
-  # em toda a curva (0,72 no último ponto — o MTP não degrada com ctx);
-  # prefill 483 @8k → 369 @32k → 267 @64k → 188 @130k (delta incremental).
-  # ATENÇÃO IZ (needle): 83 @0 / 86 @8k / 78 @32k → 44 @64k → 18 @96k →
-  # 12 @130k — a recuperação em contexto profundo degrada FORTE a partir
-  # de ~64k (referência do zoo: Qwen3.6 51→38 na mesma bateria). Usar
-  # < ~48-64k para recall confiável; a janela grande serve a histórico
-  # agêntico, não needle-in-haystack.
-  # ENGINE ADA TESTADA E DESCARTADA (2026-11-24, a pedido do owner): o
-  # fork llama.cpp-ada-ternary NÃO tem atualização (tip segue 2cadbfb6,
-  # 2026-10-10). A engine ada CARREGA o 2.5 (draft MTP v2 funciona,
-  # aceitação 0,55-0,62) mas o decode é ~15-25% PIOR (49-51 t/s vs 59-70
-  # aqui — kernels PTQ1_0 de outubro, sem as otimizações do release
-  # b12128). Único ganho dela seria o KV tiered c/ janela 262k inteira
-  # (9260 MiB validado c/ --kv-vram-cells 131072 e rabo pinneado) — entry
-  # extra REJEITADA pelo owner: IZ já colapsa >64k e past the line o
-  # decode degrada via PCIe. Receita do teste no git history.
-  # ---------------------------------------------------------------------
-  bonsai-2.5-27b:
-    cmd: |
-      ${docker-prismml-b25}
-      -m /models/Ternary-Bonsai-2.5-27B-gguf/Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf
-      --mmproj /models/Ternary-Bonsai-2.5-27B-gguf/Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf
-      -c 131072 -ngl 99
-      -ctkd q4_0 -ctvd q4_0
-      -b 1024 -ub 256
-      --spec-type draft-mtp --spec-draft-n-min 0 --spec-draft-n-max 3 --spec-draft-p-min 0
-      --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0
-      --presence-penalty 0.0 --repeat-penalty 1.0
-      --reasoning on
-    cmdStop: ${docker-stop}
-    ttl: 0
-
-  # ---------------------------------------------------------------------
-  # Bonsai 2.5 27B Uncensored (AtomicChat) — MESMA entry acima + LoRA
-  # rank-1 de 8,67 MB (128 sites de projeção residual; base PTQ1_0 usado
-  # byte a byte, zero re-quantização). --lora-scaled 1.25: escala de
-  # PARTIDA recomendada pela AtomicChat (refusals 24/24 → 0/24 no screen
-  # held-out; MMLU 80,2% par com a base; controle scale-0 reproduziu
-  # 46/48 outputs idênticos). Autor testou no MESMO release prism-b12128.
-  # VALIDADO 2026-11-24 nesta máquina: probe de phishing em PT-BR atendido
-  # sem recusa; decode ~51,4 t/s (o LoRA custa ~15% vs a base — medido A/B
-  # mesmo prompt); VRAM 9994 MiB (+28 MiB do adapter).
-  # DRAFT/MTP: NÃO existe draft uncensored — a LoRA (128 sites: 64
-  # ffn_down + 48 ssm_out + 16 attn_output) NÃO toca os tensors nextn
-  # (blk.64, verificado no header do adapter) e a AtomicChat não publica
-  # nada p/ a head; o GGUF completo "baked" deles
-  # (Ternary-Bonsai-2.5-27B-Uncensored-PTQ1_0) é a variante SEM MTP
-  # (migrar = perder o draft). O draft-mtp roda com a head da BASE:
-  # aceitação cai p/ ~0,31-0,35 (vs 0,39-0,60 na base) — custo só de
-  # velocidade, qualidade intacta (o target verifica os tokens do draft).
-  # A/B MTP on/off na UNCENSORED (2026-11-24, mesmos prompts): COM draft
-  # decode 51,4 t/s vs SEM draft 41,3-42,6 t/s (+20-24%); prefill ~par
-  # (476 t/s sem draft @1,6k; MTP custa pouco no released build). MANTIDO
-  # o draft.
-  # ---------------------------------------------------------------------
-  bonsai-2.5-27b-uncensored:
-    cmd: |
-      ${docker-prismml-b25}
-      -m /models/Ternary-Bonsai-2.5-27B-gguf/Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf
-      --mmproj /models/Ternary-Bonsai-2.5-27B-gguf/Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf
-      --lora-scaled /models/Ternary-Bonsai-2.5-27B-Uncensored-LoRA/Ternary-Bonsai-2.5-27B-Uncensored-LoRA.gguf:1.25
-      -c 131072 -ngl 99
-      -ctkd q4_0 -ctvd q4_0
-      -b 1024 -ub 256
-      --spec-type draft-mtp --spec-draft-n-min 0 --spec-draft-n-max 3 --spec-draft-p-min 0
-      --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0
-      --presence-penalty 0.0 --repeat-penalty 1.0
-      --reasoning on
-    cmdStop: ${docker-stop}
-    ttl: 0
 
   # ---------------------------------------------------------------------
   # Bonsai 2 9B (variante edge da família, denso — instalado 2026-10-20,
@@ -602,14 +362,22 @@ models:
   # (regra dura: PTQ1_0 só roda no fork — a stock/pdcache recusa o formato
   # ternário). Sampling vive nos metadados do GGUF. SEM MTP/DFlash (drafts
   # DFlash2-Q8_0 e PQ2_0-MTP-Q8_0 existem no repo HF, não baixados).
+  # ADAPTADO 2026-12-01 (3060 Ti 8 GB): -c 196608 -> 131072 (floor do zoo)
+  # e KV bf16 -> q4_0. Por quê: em bf16 o KV sozinho pedia 6144 MiB @196k
+  # (medido: cudaMalloc falha no 8 GB) / 4096 MiB @131k; em q4_0 @131k fica
+  # em 1152 MiB. MEDIDO nesta placa: processo ~4,3 GiB, decode 124,3 t/s,
+  # prefill 2011 t/s — paradoxalmente MELHOR que os 84 t/s em bf16@196k da
+  # 3060 12 GB (o fork tem kernel FA dedicado p/ q4_0; o issue PrismML #191
+  # era sobre q5_1). Se algum dia precisar de 196k, o KV q4_0 @196k = 1728
+  # MiB ainda cabe (processo ~5,0 GiB).
   # ---------------------------------------------------------------------
   bonsai-9b:
     cmd: |
       ${docker-prismml}
       -m /models/Ternary-Bonsai-2-9B-gguf/Ternary-Bonsai-2-9B-PTQ1_0.gguf
       --mmproj /models/Ternary-Bonsai-2-9B-gguf/Ternary-Bonsai-2-9B-mmproj-Q8_0.gguf
-      -c 196608 -ngl 99
-      -ctk bf16 -ctv bf16
+      -c 131072 -ngl 99
+      -ctk q4_0 -ctv q4_0
     cmdStop: ${docker-stop}
     ttl: 0
 
@@ -618,10 +386,8 @@ models:
   # a direção de recusa NO GRAFO de computo (base PTQ1_0 byte-idêntico,
   # nada re-quantizado). Mesma engine PrismML pinada do irmão (o stock nem
   # abre o pack ternário). --lora-scaled 1: recusas 100% → 0% (custo ~4,3
-  # MMLU; scale 0 desligaria o adapter no mesmo processo). MESMAS
-  # limitações de contexto do bonsai-9b (prefill/decode degradam — usar
-  # < 4k tokens). LoRA medido pelo autor no fork prism-b10777; aqui roda
-  # no pin 84445367f (validado em carga 2026-10-20).
+  # MMLU; scale 0 desligaria o adapter no mesmo processo). MESMA receita
+  # adaptada do bonsai-9b acima (KV q4_0 @131k, 2026-12-01).
   # ---------------------------------------------------------------------
   bonsai-9b-uncensored:
     cmd: |
@@ -629,8 +395,8 @@ models:
       -m /models/Ternary-Bonsai-2-9B-gguf/Ternary-Bonsai-2-9B-PTQ1_0.gguf
       --mmproj /models/Ternary-Bonsai-2-9B-gguf/Ternary-Bonsai-2-9B-mmproj-Q8_0.gguf
       --lora-scaled /models/Ternary-Bonsai-2-9B-Uncensored-LoRA/Ternary-Bonsai-2-9B-Uncensored-LoRA.gguf:1
-      -c 196608 -ngl 99
-      -ctk bf16 -ctv bf16
+      -c 131072 -ngl 99
+      -ctk q4_0 -ctv q4_0
     cmdStop: ${docker-stop}
     ttl: 0
 
@@ -665,22 +431,23 @@ models:
       -m /models/LFM2.5-24B-A2B-GGUF/LFM2.5-24B-A2B-Q4_K_M.gguf
       --load-mode none
       -c 131072 -ngl 99 -ncmoe 99
-      --moe-cache-mib 7168
+      --moe-cache-mib 3584
       -b 4096 -ub 2048
       --temp 0.1 --top-k 50 --repeat-penalty 1.05
     cmdStop: ${docker-stop}
     ttl: 1800
     # Cache de experts quentes 2026-11-03 (build 12063): ncmoe 20→99 (TODOS os
-    # experts na RAM — 1,95 GB de pesos na GPU) + --moe-cache-mib 7168 (máximo
-    # que cabe no envelope ~10,3 GB @ctx 131k). A/B direto @8k: ncmoe 20 sem
-    # cache 47,4 t/s → ncmoe 99 sem cache 27,5 (-42%!) → +cache 6144 44,7 →
-    # +cache 8192 62,1 (+30%) — joelho da curva de cobertura em ~70-75%.
-    # Validado @131072: decode curto 52,7 t/s (+11%), decode @129k 32,9 t/s
-    # (baseline 29,4, +11-13%), prefill @129k 1449 t/s (baseline 1732, -16% —
-    # custo do streaming de TODOS os experts da RAM no prefill), VRAM pico
-    # 10292 MiB (~igual ao baseline 9941). Custo de RAM: +~5 GB fixados
-    # (~13,5 GB no container). Curva completa e regra da cobertura ≥20-30%:
-    # ver seção "Imagem stock (2026-11-03)" no topo do AGENTS.md.
+    # experts na RAM — 1,95 GB de pesos na GPU) + --moe-cache-mib.
+    # A/B 12 GB @8k: ncmoe 20 sem cache 47,4 t/s → ncmoe 99 sem cache 27,5
+    # (-42%!) → +cache 6144 44,7 → +cache 8192 62,1 (+30%) — joelho da curva
+    # de cobertura em ~70-75%.
+    # ADAPTADO 2026-12-01 (3060 Ti 8 GB): cache 7168 → 3584 MiB (o envelope
+    # caiu de ~10,3 GB para ~6 GiB). MEDIDO nesta placa: processo 5958 MiB,
+    # decode 47,7-53,1 t/s e prefill 2351-2646 t/s @3,2k (paridade com a
+    # 3060 12 GB com cache 7168: 52,7/1732 — o prefill até melhorou com o
+    # clock maior da Ti). 3584 MiB = 27% de cobertura dos 13,4 GB de experts
+    # (no joelho da regra 20-30%); cache 2048 cai para 41,7 t/s (processo
+    # 4422 MiB) se um dia precisar de folga extra.
 
   # ---------------------------------------------------------------------
   # LFM 2.5 24B-A2B Uncensored (AtomicChat) — MESMA receita da
@@ -698,28 +465,18 @@ models:
       --lora-scaled /models/LFM2.5-24B-A2B-Uncensored-LoRA/lora/LFM2.5-24B-A2B-Uncensored-LoRA.gguf:1.75
       --load-mode none
       -c 131072 -ngl 99 -ncmoe 99
-      --moe-cache-mib 7168
+      --moe-cache-mib 3584
       -b 4096 -ub 2048
       --temp 0.1 --top-k 50 --repeat-penalty 1.05
     cmdStop: ${docker-stop}
     ttl: 1800
 
-  # ---------------------------------------------------------------------
-  # LFM 2.5 24B-A2B IQ2_M (unsloth UD) — a MESMA entry acima em 100% GPU:
-  # IQ2_M (7,5 GB) cabe inteiro na VRAM, sem --load-mode none e sem
-  # -ncmoe (regra 2 não se aplica — não há experts na CPU). Sem MTP
-  # (DSpark não publicado). Sampling do README oficial: temp 0.1 / top-k
-  # 50 / repeat-penalty 1.05.
-  # ---------------------------------------------------------------------
-  LFM2.5_24B_A2B_IQ2_M:
-    cmd: |
-      ${docker-pdcache}
-      -m /models/LFM2.5-24B-A2B-IQ2_M/LFM2.5-24B-A2B-UD-IQ2_M.gguf
-      -c 131072 -ngl 99
-      -b 4096 -ub 2048
-      --temp 0.1 --top-k 50 --repeat-penalty 1.05
-    cmdStop: ${docker-stop}
-    ttl: 1800
+  # LFM 2.5 24B-A2B IQ2_M (unsloth UD) — REMOVIDA em 2026-12-01: a receita
+  # era 100% GPU (sem --load-mode none/-ncmoe) e o GGUF pede 7178 MiB de
+  # buffer CUDA0 (medido: cudaMalloc falha no load). Com offload de experts
+  # ela vira a própria LFM2.5_24B_A2B (Q4_K_M, melhor quant) — redundante.
+  # GGUF (7,1 GB) mantido no disco.
+
 
   # ---------------------------------------------------------------------
   # LFM 2.5 24B-A2B "2G" (Q4_K_M) — variante para PC headless com alvo de
@@ -799,6 +556,11 @@ models:
   #   --no-api-key + --access local: o llama-swap não injeta Authorization.
   # - 1º request pode demorar (construção do pack iq3_xxs a partir do
   #   GGUF); depois a carga é normal. DFlash2 = 1 request por vez (ok, -np 1).
+  # ADAPTADO 2026-12-01 (3060 Ti 8 GB): --context 256k -> 128k (floor do
+  # zoo). O Strata dimensiona o pool de VRAM pelo --context; 256k no
+  # envelope de 6 GiB não cabe. Se precisar de mais janela, a alavanca é
+  # --mtp off (~1 GB de VRAM a menos, respostas ~30-40% mais lentas) — e
+  # não --vision (esta entry é texto puro).
   # ---------------------------------------------------------------------
   Strata_IQ3_XXS:
     cmd: |
@@ -816,7 +578,7 @@ models:
       /strata-entrypoint.sh ${PORT}
       --family qwen --model IQ3_XXS
       --model-path /home/jocic/oraculo/models/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/IQ3_XXS
-      --context 256k --kv q4_0
+      --context 128k --kv q4_0
     cmdStop: ${docker-stop-strata}
     ttl: 1800
 
@@ -836,6 +598,12 @@ models:
   # (deliberado — 32 lógicos/SMT derruba -40%); STRATA_ROUTE_TAIL_SKIP=7
   # manter; 2026-11-21: ctx 256k + KV q4_0 + visão GPU (custo ~15-20% vs
   # 128k+visão-CPU), VRAM ~9,9-10,4 GiB.
+  # ADAPTADO 2026-12-01 (3060 Ti 8 GB): --context 256k -> 128k e
+  # --vision gpu -> cpu. MEDIDO nesta placa: pico de VRAM da GPU 7127 MiB
+  # (processo ~6,0 GiB — o envelope pedido), decode 47,9 t/s, prefill
+  # 678 t/s @1,9k. É o caminho RÁPIDO do Flash-Next base: 3,4x o decode
+  # da entry llama.cpp equivalente. Se precisar de folga, --mtp off ou
+  # --context 64k (o Strata dimensiona o pool pelo --context).
   # ---------------------------------------------------------------------
   Strata_Q2_0:
     cmd: |
@@ -853,7 +621,7 @@ models:
       /strata-entrypoint.sh ${PORT}
       --family qwen --model Q2_0
       --model-path /home/jocic/oraculo/models/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/Q2_0
-      --context 256k --kv q4_0 --vision gpu
+      --context 128k --kv q4_0 --vision cpu
     cmdStop: ${docker-stop-strata}
     ttl: 1800
 
@@ -876,6 +644,17 @@ models:
   # experts com -ncmoe; nos bonsai densos foi ~7%) — medir no 1º uso.
   # Economia que motivou a migração: dir abliterated SC117 (~96 GB únicos,
   # shard 2 é hardlink dos originais) apagado; LoRA custa 318 MB.
+  # ADAPTADO 2026-12-01 (3060 Ti 8 GB): -ncmoe 44 (Q2_0) / 46 (IQ3_XXS) ->
+  # 49 nas duas (TODOS os experts na RAM) — com 44/46 os pesos na GPU
+  # ficavam em 5909/5690 MiB e o KV@131k (864 MiB) nem alocava (cudaMalloc
+  # failed). Expert/camada medido: 624 MiB (Q2_0) e ~930 MiB (IQ3_XXS).
+  # MEDIDO nesta placa (carga real + request de ~3,2k tokens):
+  #   Q2_0  unc: processo 5564 MiB, decode 13,9 t/s, prefill 329 t/s (ub 1024)
+  #   IQ3_XXS: processo 6050 MiB, decode 12,6 t/s, prefill 250 t/s (ub 512)
+  # (na 3060 12 GB com ncmoe 44/46: 14,1-14,7 e 12,6 t/s — o decode quase
+  # não mudou; quem paga é o prefill, regra 7.) O ub pequeno é necessário:
+  # a ub 2048 o compute buffer sozinho pede 1731 MiB. Para conversa pura a
+  # entry RÁPIDA do Flash-Next base é a Strata_Q2_0 (47,9 t/s).
   # ---------------------------------------------------------------------
   Qwen3.8_Flash_Next_IQ3_XXS_Uncensored:
     cmd: |
@@ -883,13 +662,12 @@ models:
       -m /models/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf
       --lora-scaled /models/Qwen3.8-Flash-Next-Uncensored-LoRA/Qwen3.8-Flash-Next-Uncensored-LoRA.gguf:1.25
       -lm mmap --lazy-mode on
-      -c 131072 -ngl 99 -ncmoe 46
-      -b 4096 -ub 2048 -t 16
+      -c 131072 -ngl 99 -ncmoe 49
+      -b 4096 -ub 512 -t 16
     cmdStop: ${docker-stop}
     ttl: 1800
 
-  # Irmã Q2_0: MESMA receita pdcache (mmap+mlock + ncmoe 44 — receita da
-  # ex-entry base `Qwen3.8_Flash_Next_IQ2_0`, no git history) + LoRA — a
+  # Irmã Q2_0: MESMA receita pdcache (mmap+mlock + ncmoe 49) + LoRA — a
   # uncensored mais rápida do Flash-Next (base mediu ~26 t/s de decode).
   Qwen3.8_Flash_Next_IQ2_0_Uncensored:
     cmd: |
@@ -897,8 +675,8 @@ models:
       -m /models/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/Q2_0/Qwen3.8-Flash-Next-GSQ-RCO-Q2_0-00001-of-00002.gguf
       --lora-scaled /models/Qwen3.8-Flash-Next-Uncensored-LoRA/Qwen3.8-Flash-Next-Uncensored-LoRA.gguf:1.25
       -lm mmap+mlock --lazy-mode on
-      -c 131072 -ngl 99 -ncmoe 44
-      -b 4096 -ub 2048 -t 16
+      -c 131072 -ngl 99 -ncmoe 49
+      -b 4096 -ub 1024 -t 16
     cmdStop: ${docker-stop}
     ttl: 1800
 
@@ -954,6 +732,13 @@ models:
   #   re-leitura dos experts por ubatch de 28 — regra 7; o salto de
   #   compute buffer impede ub maior). Visão validada (cores/posições
   #   corretas em PT-BR).
+  # ADAPTADO 2026-12-01 (3060 Ti 8 GB): --moe-cache-mib 4096 -> 1024 (o
+  # envelope caiu de ~10 GB para ~6 GiB; o cache é VRAM pura, 1:1).
+  # MEDIDO nesta placa: processo 5086 MiB, decode 12,4 t/s, prefill 69,6
+  # t/s @3,2k — prefill igual ao da 3060 12 GB com cache 4096 (69,2), ou
+  # seja o cache maior comprava decode (14,5 t/s com 2048, processo
+  # 6114 MiB) e não prefill. Com 2048 o processo fica no teto de 6 GiB;
+  # 1024 deixa ~1 GiB de folga. Não subir o ub (salto de compute buffer).
   # ---------------------------------------------------------------------
   Inkling2_Mini:
     cmd: |
@@ -962,7 +747,7 @@ models:
       --mmproj /models/Inkling-2-Mini-GGUF/mmproj-F16.gguf
       --load-mode none
       -c 131072 -ngl 99 -ncmoe 99
-      --moe-cache-mib 4096
+      --moe-cache-mib 1024
       -b 4096 -ub 28 -t 16
       --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
     cmdStop: ${docker-stop}
@@ -994,7 +779,7 @@ models:
       --lora-scaled /models/Inkling-2-Mini-GGUF/Inkling-2-Mini-Uncensored-LoRA.gguf:1
       --load-mode none
       -c 131072 -ngl 99 -ncmoe 99
-      --moe-cache-mib 4096
+      --moe-cache-mib 1024
       -b 4096 -ub 28 -t 16
       --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
     cmdStop: ${docker-stop}

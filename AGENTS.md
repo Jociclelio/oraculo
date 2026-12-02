@@ -3,18 +3,32 @@
 Servidor local de LLMs: **llama-swap** (proxy multi-engine em `127.0.0.1:8081`,
 sobe um container Docker efêmero de llama.cpp por modelo sob demanda) +
 **Open WebUI** (`:8080`) + Open Terminal (`:8000`), SearXNG (`:8888`), OpenWa
-(`:2785`). Hardware alvo: **RTX 3060 12 GB** (GPU **compartilhada** com o
-desktop pessoal) + 64 GB RAM (upgrade 2026-11-12, antes 32) + NVMe.
+(`:2785`). Hardware alvo: **RTX 3060 Ti 8 GB** (GA104, compute 8.6, 8192 MiB —
+GPU **compartilhada** com o desktop pessoal; **troca de placa em 2026-12-01,
+antes RTX 3060 12 GB/GA106**) + 64 GB RAM (upgrade 2026-11-12, antes 32) + NVMe.
 
-**GPU unlock (2026-10-24)**: kmod `gpu-unlock` 1.0.0 (Zagitta/gpu-unlock,
-pacotes Arch `gpu-unlock-dkms` + `gpu-unlock-firmware` em `/home/jocic/gpu-unlock`)
-habilita a taxa plena de BF16 tensor da GA106 (estilo profissional) ANTES do
-driver NVIDIA bindar (roda no initramfs; opt-in via cmdline
-`gpu_unlock.targets=all` na entry systemd-boot `cachyos-unlock.conf`). Medido:
+> **ORÇAMENTO DE VRAM vigente (2026-12-01): o processo do modelo tem de caber
+> em ~6 GiB.** O desktop ocupa ~1,0-1,2 GiB medidos (Hyprland + firefox +
+> steam + 6 kitty + easyeffects + contexto CUDA do ComfyUI ~105) e a reserva
+> do driver ~0,3 GiB; sobram ~6,7 GiB livres com tudo quitado, e trabalhamos
+> com ~0,7 GiB de folga. Toda entry do `config.yaml` foi re-medida nesse
+> envelope por carga real (tabela na seção "Troca de placa"). Consequência
+> dura: **densos 9-12B em Q4 (pesos 5,0-6,4 GiB) não cabem mais** e os MoE
+> grandes só rodam com TODOS os experts na RAM (`-ncmoe` alto).
+
+**GPU unlock (2026-10-24; revalidar na 3060 Ti)**: kmod `gpu-unlock` 1.0.0
+(Zagitta/gpu-unlock, pacotes Arch `gpu-unlock-dkms` + `gpu-unlock-firmware` em
+`/home/jocic/gpu-unlock`) habilita a taxa plena de BF16 tensor da família
+ampere consumer (estilo profissional) ANTES do driver NVIDIA bindar (roda no
+initramfs; opt-in via cmdline `gpu_unlock.targets=all` na entry systemd-boot
+`cachyos-unlock.conf`). **Medições abaixo foram feitas na GA106 (3060 12 GB),
+que saiu da máquina em 2026-12-01** — a placa atual é GA104 (3060 Ti); o kmod
+segue ativo (o alvo é `all`) mas o número de BF16 da GA104 **não foi
+re-medido**: trate 47 TFLOPS como valor da placa antiga. Na GA106 medido:
 BF16 GEMM 8192³ FP32-accum 47 TFLOPS (stock travado ~25 — metade do FP16).
-Ganho esperado: prefill de modelos DENSOS (Gemma4_12B, LFM IQ2_M, MiniCPM 1B,
-bonsai-9b) e ComfyUI/DiT; NÃO muda prefill das entries MoE `-ncmoe` (gargalo
-é streaming de pesos da RAM, regra 7) nem decode (banda de memória).
+Ganho esperado: prefill de modelos DENSOS e ComfyUI/DiT; NÃO muda prefill das
+entries MoE `-ncmoe` (gargalo é streaming de pesos da RAM, regra 7) nem decode
+(banda de memória).
 ATENÇÃO: o drop-in `/etc/mkinitcpio.conf.d/zz-gpu-unlock.conf` foi editado
 localmente para remover o sufixo `?` do nome do módulo — com `?`, o
 systemd-modules-load do initramfs falha a achar `gpu_unlock?` (hook `systemd`
@@ -171,10 +185,15 @@ O KV do slot fica residente até o `docker rm -f`.
    segura o shard 1 inteiro residente; se o decode desabar após pressão de
    memória, qualquer leitura re-aquece o cache (ou considerar
    `-lm mmap+mlock`).
-3. **A GPU é compartilhada com o desktop/jogos.** Antes de diagnosticar
+3. **A GPU é compartilhada com o desktop/jogos — e desde 2026-12-01 a folga
+   é de ~0,5-0,7 GiB, não mais de ~2 GiB.** Antes de diagnosticar
    `exit 125`/falha de carga, rode `nvidia-smi`: um jogo pode estar ocupando
    1-2 GB (causa real já observada: OOM de compute buffer, não flake do
-   daemon). Display Hyprland/Wayland ocupa ~880 MiB em idle.
+   daemon). Display Hyprland/Wayland ocupa ~1,0-1,2 GiB em idle com o
+   desktop normal. **Com jogo/Steam rodando, espere OOM nas entries mais
+   apertadas** (`Strata_IQ3_XXS` com 7588 MiB de pico é a primeira a cair);
+   a válvula é `./manage.sh unload`/`unload --hard` ou usar uma entry menor
+   (`bonsai-9b`, `LFM3_Omni_2B`, `LFM2.5_24B_A2B_2G`).
 4. **Flake real `exit 125`** também existe (transiente na primeira carga após
    restart, múltiplos modelos/sessões): retry do request ou `./manage.sh
    restart` resolve. Capturar stderr de `docker run`/`docker events` na
@@ -237,24 +256,36 @@ O KV do slot fica residente até o `docker rm -f`.
     DiT carregou com LLM residente). Desde 2026-10-18 o LLM costuma já estar
     DORMINDO no fluxo típico (regra 9, sleep aos 180 s de idle) — o unload
     fica como fallback para o uso < 3 min antes da imagem.
-    **Mapa da VRAM (medido 2026-11-09, GPU idle, 12288 MiB totais)**:
-    LLM 10460 · desktop (Hyprland 77 + firefox 134-270 + vesktop 89 + 8
-    kitty ~200 + ashell 33 + Xwayland/polkit 7) ~540 · reserva do driver
-    ~320 (não atribuída a processo) · ComfyUI **104-220** de contexto CUDA
-    — `POST /free` com `free_memory:true` devolve pesos ao allocator mas
-    **não derruba esse piso** (A/B: 1070→1070 MiB); só `docker stop comfyui`
-    zera (~-105 MiB medidos). `./manage.sh vram` imprime o mapa
-    (total/usado/livre + todos os processos via `nvidia-smi pmon`, inclui
-    gráficos, que `--query-compute-apps` omite) e
-    `./manage.sh unload --hard` = unload do LLM + para o ComfyUI (religar
-    com `docker start comfyui` ou `./manage.sh services start`).
-    **12 GiB inteiros NÃO são alcançáveis com o driver carregado**: os
-    ~540 MiB do desktop só saem parando a sessão gráfica
-    (`systemctl isolate multi-user.target`, exige TTY/SSH) e os ~320 MiB
-    do driver só com `rmmod nvidia_uvm nvidia_drm nvidia_modeset nvidia`
-    (headless). Teto prático: **~10,8 GiB livres** com desktop ativo
-    (10 900-11 100 MiB medidos, ComfyUI parado; 10 872 com ComfyUI idle) e
-    **~11,6 GiB** headless.
+    **Mapa da VRAM (MEDIDO 2026-12-01 na 3060 Ti, GPU idle, 8192 MiB
+     totais)**: desktop (Hyprland 56 + firefox 123-241 + steam ~100 + 6 kitty
+     ~230 + easyeffects 49 + python ~132) ~1,0-1,2 GiB · ComfyUI **104-220**
+     de contexto CUDA — `POST /free` com `free_memory:true` devolve pesos ao
+     allocator mas **não derruba esse piso** (A/B: 1070→1070 MiB); só
+     `docker stop comfyui` zera (~-105 MiB medidos) · sobra com tudo quitado:
+     **~6,7 GiB livres** (`nvidia-smi` idem: 1147 used / 6712 free em
+     2026-12-01). É esse o número que fixa o orçamento de ~6 GiB do modelo.
+     Piso do processo do llama-server (contexto CUDA + cuBLAS + queue) é
+     ~250-300 MiB — não dá para contar com ele. `./manage.sh vram` imprime o
+     mapa (total/usado/livre + todos os processos via `nvidia-smi pmon`,
+     inclui gráficos, que `--query-compute-apps` omite) e
+     `./manage.sh unload --hard` = unload do LLM + para o ComfyUI (religar
+     com `docker start comfyui` ou `./manage.sh services start`).
+     **8 GiB inteiros NÃO são alcançáveis com o driver carregado**: o
+     ~1,1 GiB do desktop só sai parando a sessão gráfica
+     (`systemctl isolate multi-user.target`, exige TTY/SSH) e os ~320 MiB
+     do driver só com `rmmod nvidia_uvm nvidia_drm nvidia_modeset nvidia`
+     (headless). Teto prático: **~6,7-6,9 GiB livres** com desktop ativo e
+     **~7,6 GiB** headless.
+     **Geração de imagem nesta placa (2026-12-01)**: o pico do Qwen-Image
+     2.1 Turbo int8 + VAE era ~8,3 GiB livres na 3060 12 GB — **não cabe
+     mais**. O `FREE_THRESHOLD_MIB` do gpu-shim era 8192 (= aquele pico) e
+     virou inalcançável num total de 8192 MiB, descarregando o LLM em TODA
+     geração e ainda esperando 45 s; corrigido para **6400** (descarrega
+     quando o LLM está acordado, passa direto quando ele dorme/está fora).
+     Mesmo com o LLM fora, a geração tende a OOM por falta de ~1,5 GiB —
+     o caminho viável é reduzir resolução/lote no template ou liberar a
+     placa de verdade (headless).
+
  9. **KV cache NÃO sobrevive ao unload/swap — RESOLVIDO via fork pdcache
     (2026-10-17) nas entries que o suportam.** O KV cache vive no processo do
     `llama-server`: quando o llama-swap remove o container `ls-*` (unload do
@@ -374,44 +405,65 @@ O KV do slot fica residente até o `docker rm -f`.
 
 ---
 
-## Modelos (RTX 3060 12 GB — medições e2e)
+## Modelos (RTX 3060 Ti 8 GB — medições e2e)
 
-VRAM = pico nvidia-smi (total, incl. ~890 MiB do display) na carga real @
-128k com o KV do macro vigente na validação (q5_1/q5_1 até 2026-10-26;
-**q4_0/q4_0 desde 2026-10-27** — ver regra 10; q4_0 usa ~73% do KV do
-q5_1, então as validações de VRAM continuam valendo com folga).
-**Números "pós-unlock 2026-10-26"**: decode (200 tok) e prefill @2k
-medidos e2e no serving com gpu-unlock ATIVO (BF16 47 TFLOPS) — não
-comparáveis aos anteriores; decode @ctx longo tende a cair nos híbridos
-(ver séries do `benchmarks/bench.sh` e a bateria `results/ctxsweep/`
-de 2026-10-27, que também reescreveu a regra 10 — q5_1 era lento por
-falta de kernel FA dedicado).
+**TROCA DE PLACA 2026-12-01.** Toda a tabela abaixo foi **re-medida por carga
+real nesta placa** (nvidia-smi amostrado a 1 Hz, display + apps do desktop
+ativos ~1,1 GiB). "VRAM" = **processo** (memória do container do modelo,
+excluindo o desktop); "pico GPU" = total da placa no momento do request e é o
+número que diz se sobrou folga. Orçamento: processo ≤ ~6 GiB (ver o box no
+topo). Os números da 3060 12 GB continuam no git history e nas seções
+históricas — **não são comparáveis**: a 3060 Ti tem 1024 MiB a menos de VRAM
+mas banda maior (448 vs 360 GB/s) e clock maior, o que explica decode de MoE
+com experts na CPU igual ou melhor e prefill dependente do ubatch quase
+intacto.
 
-| Entry | Engine | Ctx | Notas / tok/s medido |
-|-------|--------|-----|----------------------|
-| `Gemma4_12B` | stock | 131072 | Gemma 4 12B IT QAT; multimodal (visão + **áudio nativo** — mmproj único com os dois encoders, `clip.has_audio_encoder=true`); **decode ~40 tok/s, prefill ~1250 tok/s** (pós-unlock 2026-10-26); VRAM 9314 MiB; thinking consome tokens |
-| `LFM2.5_24B_A2B` | stock | 131072 | LiquidAI raciocínio puro agêntico, MoE 24B/2,45B (64 experts top-4); **rework 2026-11-03 (build 12063) — cache de experts quentes**: `ncmoe 20→99` (TODOS os experts na RAM, ~1,95 GB de pesos na GPU) + `--moe-cache-mib 7168` (máximo no envelope @131k) — **decode ~52,7 t/s curto / ~32,9 @129k (baseline 47,4 / 29,4 = +11-13%), prefill @129k ~1449 t/s (baseline ~1732, -16% — custo do streaming de todos os experts)**; VRAM pico 10292 MiB (baseline 9941); A/B @8k da curva de cobertura: sem cache 27,5 → 6 GiB 44,7 → 8 GiB 62,1 t/s (joelho ~70-75% de cobertura); ub2048; sampling temp 0.1 / top-k 50 / rep 1.05; sem MTP (draft DSpark não publicado); custo de RAM: ~13,5 GB fixados (+~5 GB) |
-| `LFM2.5_24B_A2B_IQ2_M` | stock | 131072 | unsloth UD IQ2_M (7,5 GB) — a mesma LFM2.5 em **100% GPU** (sem `--load-mode none`/`-ncmoe`); **decode ~106 tok/s, prefill ~2960 tok/s** (pós-unlock 2026-10-26 — o mais rápido do zoo); 128k validado de ponta a ponta (VRAM 9940 MiB @130k pré-unlock); sem MTP; sampling temp 0.1 / top-k 50 / rep 1.05 |
-| `LFM2.5_24B_A2B_Uncensored` | stock | 131072 | MESMA receita da `LFM2.5_24B_A2B` (incl. rework 2026-11-03: ncmoe 99 + `--moe-cache-mib 7168` — ver entry base) + LoRA rank-1 AtomicChat (24 MB, `--lora-scaled :1.75` — blocos 14-39: mixers + ffn_down dos 64 experts; sites verificados em CPU: 52/52 no Q4_K_M; autor: refusals 96,3%→1,2%, MMLU 64,4→65,6); **validado 2026-11-03 no serving**: carga OK c/ cache de experts + LoRA, decode ~46,4 t/s curto, VRAM 10103 MiB (c/ display) |
-| `Qwen3.6_35B_A3B_Hauhau_Aggressive` | stock | 131072 | Uncensored Aggressive, multimodal; ncmoe 29; ub2048 + `--load-mode none`; **re-medido 2026-11-12 pós-troca de CPU + RAM 64 GB**: decode curto **~49,3 t/s** (+20% vs 41 de 2026-10-26), decode @47k ~36 t/s, prefill @3,5k **~1526 t/s** (+39% vs ~1100), prefill @48k ~1422 t/s; re-confirmado 2026-11-18 no build 12464: decode 47,0 t/s / prefill 1468 t/s @3,7k. VRAM 10714 MiB; **A/B KV q5_1 vs q4_0: PARIDADE** (decode 49,9 vs 49,3; prefill @3,5k 1527 vs 1526 — todo o ganho é hardware, ver nuance na regra 10); SEM MTP (GGUF sem tensors nextn — spec inaplicável; `--moe-cache-mib` testado e rejeitado: decode -21%). **TESTADO NO STRATA 2026-11-18 (`--family qwen36`, UD-Q4_K_XL unsloth, ctx 32k — 128k OOM na 12 GB): decode 37,4-39,2 t/s / prefill ~1170 t/s — o llama.cpp VENCE no Qwen3.6 (o 59,7 t/s do report deles não se reproduz a 3,7k de profundidade; path qwen36 é engine separada, menos madura). O Hauhau uncensored só existe em llama.cpp; NÃO migrar**. Entry BASE `Qwen3.6_35B_A3B` removida em 2026-11-12 (ver removidos) |
-| `Ornith1.5_9B` | stock | 131072 | Ornith-1.5-9B Q4_K_M + mmproj BF16 (ornith-ai); variante edge DENSA da família (arch qwen35), raciocínio agêntico `<think/tool_call>`; head MTP embutida (nextn=1) → draft-mtp self-draft n=2 (aceitação ~50% pós-unlock); **decode ~58 tok/s, prefill ~1600 tok/s** (2026-10-26); VRAM 10244 MiB |
-| `MiMo2.6_9B` | stock | 131072 | MiMo-V2.6-Distill-Qwen-9B (XiaomiMiMo, distill em base Qwen3.5; arch qwen35, denso) Q4_K_M bartowski + mmproj f16; reasoning separado; **SEM MTP** (header sem nextn); **decode ~53 tok/s, prefill ~1615 tok/s** (pós-unlock 2026-10-26); VRAM 9508 MiB; visão validada; sampling temp 0.6 / top-p 0.95 / top-k 20 (generation_config oficial) |
-| `bonsai-27b-heretic` | PrismML | — | **REMOVIDA em 2026-10-28** (GGUF apagado, ~6,2 GB): redundante com a `bonsai-27b-ada-uncensored` (LoRA AtomicChat na ada: refusals 99%→0% validado, decode ~43-50 t/s vs ~26, janela 262k). Medido antes da remoção: decode ~26 tok/s, prefill ~530 tok/s, VRAM 10544 MiB (2026-10-26) |
-| `bonsai-27b-ada` | bonsai-ada | 262144 | MESMOS pesos PTQ1_0 do `bonsai-27b`, runtime alternativo (fork ada-ternary `2cadbfb6` = PrismML `adfffbe` + 71 patches do projeto bonsai-ada-surgery; engine `llama.cpp-bonsai-ada`). GGUF com head MTP ProCreations enxertada (trunk byte-idêntico, CaryPalmer HF); KV q4_0 TIERED (`--kv-vram-cells 131072` em VRAM, resto em RAM pinneada — bit-idêntico, janela 262k inteira); MTP self-draft (aceitação ~69-91%) + lookup n-gram; mmproj na GPU (+346 MiB — ViT na CPU com -t 5 levava ~60 s/img); harness-proofing (budget thinking 20480 c/ fechamento, effort "high" dos clients normalizado); **decode ~52 tok/s @5,5k, ~49 @45k, ~38 @130k, ~32 @175k** vs stock prism 23/16 nos mesmos prompts (2026-10-26); prefill igual ao stock (~500 curto, ~205-315 profundo); VRAM ~10,7 GB total (folga ~1,5 GB c/ display — linha KV conservadora de propósito, subir com dedicação exclusiva); SEM pdcache/sleep; cache de prompt em RAM cobre follow-up no slot (medido cache_n 129k). **Substitui o serving PrismML do 27B** (entry `bonsai-27b` removida 2026-10-30 — ver removidos) |
-| `bonsai-27b-ada-uncensored` | bonsai-ada | 262144 | MESMA receita da `bonsai-27b-ada` + LoRA rank-1 AtomicChat (9,7 MB, `--lora-scaled :1.5` — remove direção de recusa no grafo; sites verificados em CPU: os 129 alvos existem no GGUF 262k c/ MTP; refusals 99%→0% e MMLU 73.2→73.0 medidos pelo autor em prism-b10709); **validado 2026-10-28**: 3/3 probes sem recusa (lockpicking + phishing; sanidade harmless intacta — sem dano de sobre-recusa), **decode 43-50 tok/s em ctx curto** (paridade da base ada ~52), draft-mtp aceita com LoRA ativa; VRAM total 11194 MiB c/ display |
-| `bonsai-27b-ada-8g-2u` | bonsai-ada | 262144 | variante headless p/ PC externo de 8 GB, **2 usuários + visão** (2026-11-03): MESMOS GGUFs da ada + `-np 2 --kv-unified` (o KV tiered do fork SÓ ativa com `n_stream==1`, verificado no commit 2cadbfb — com `-np 2` não-unificado ele desativa SILTENCIOSAMENTE e o KV inteiro tem de caber em VRAM); **SEM draft-mtp**: o rollback do draft exige RS buffer (estados GDN) = 48 camadas × 3,127 MiB × 2 seqs × (1+n_rs_seq) POR CONTEXTO, e o draft cria um 2º contexto — ~1,66 GB @n_rs_seq 4 (n_rs_seq = `draft.n_max` = max(n-max, n-max-tail)); spec = `ngram-mod` puro (mantém boost em rewrites/edits; decode ~26 t/s single, ~13 t/s por usuário com os 2 ativos); KV tiered linha 24576 → ~12k tok/usuário residentes, rabo até 131k/usuário em RAM pinneada via PCIe (conforto ~20-30k/usuário); mmproj na GPU c/ `--image-max-tokens 1024` (spike real do ViT só +126 MiB numa 1500×1500 — a estimativa worst-case de 873 MiB do loader é conservadora); **VRAM 7716 MiB medido** (imagem alta processada; folga ~476 MiB em 8192); 2 slots validadas em paralelo c/ visão. PC alvo: Turing+ (VMM; Pascal desativa o tier), RAM ≥ 16 GB, display fora da placa |
-| `bonsai-2.5-27b` | PrismML (b12128) | 131072 | **Bonsai 2.5 27B** (prism-ml, release `prism-b12128-d7b2896`, engine tag `d7b289683`) — release AGÊNTICO da linha ternária (base Qwen3.8-27B, 64 blocos: 17 full-attn + 47 GDN; PTQ1_0 5,93 GB; head MTP v2 EMBUTIDA no GGUF, draft-mtp self-draft n_max 3/p_min 0, aceitação 0,39-0,60 — a head NÃO tem KV próprio, `-ctkd/-ctvd` são no-ops). Tool calling nível FP16 (77,2 média τ²/τ³/BFCL/AppWorld), SWE-bench Verified 75,6 (vs 60,8 do Bonsai 2). **Contexto 131072 e NÃO os 262k do config do autor**: ~19,1 KiB/token de KV q4_0 → @262k = ~5,0 GB de KV (12+ GB total, nem cabe na placa); @131k fecha o orçamento de 10 GB do owner c/ mmproj. **Validado 2026-11-24: decode ~59-70 t/s, prefill ~527 t/s** (autor: ~74/~520 na mesma placa); VRAM 9966 MiB c/ mmproj; visão validada; reasoning pesado (xhigh default; `low` não existe); sampling temp 1.0 / top-p 0.95 / top-k 20 / min-p 0. Sem pdcache (ttl 0, regra TRA). **Sweep decode×profundidade (2026-11-24)**: 65 @0 / 73 @8k (pico) / 57 @32k / 46 @64k / 41-45 @96-122k / 43 @130k — planura 0,66; draft_acc estável 0,50-0,63 em toda a curva; prefill 483 @8k → 188 @130k. **IZ (needle) colapsa em profundidade**: 83 @0 → 44 @64k → 12 @130k (Qwen3.6: 51→38) — recall confiável só < ~48-64k. **Engine ada testada e descartada (2026-11-24)**: fork sem atualização (tip 2cadbfb6), carrega o 2.5 mas decode 49-51 t/s (kernels de outubro, ~15-25% pior); único ganho era janela 262k via KV tiered (9260 MiB validado) — entry extra rejeitada pelo owner |
-| `bonsai-2.5-27b-uncensored` | PrismML (b12128) | 131072 | MESMA receita da `bonsai-2.5-27b` + LoRA AtomicChat rank-1 (8,67 MB, `--lora-scaled :1.25` — 128 sites; autor: refusals 24/24→0/24, MMLU 80,2% par, testado no MESMO release b12128). **Validado 2026-11-24**: probe de phishing PT-BR atendido sem recusa; **decode ~51,4 t/s — o LoRA custa ~15%** (A/B mesmo prompt); VRAM 9994 MiB. **SEM draft uncensored**: a LoRA não toca os tensors `nextn` (verificado no header) e a AtomicChat não publica head — o draft-mtp roda com a head da BASE (aceitação ~0,31-0,35 vs 0,39-0,60 na base; custo só de velocidade, qualidade intacta); o GGUF completo "baked" da AtomicChat é a variante SEM MTP (migrar = perder o draft) |
-| `LFM2.5_24B_A2B_2G` | stock | 131072 | variante headless p/ PC externo de ~2 GB (2026-11-03): MESMO Q4_K_M da `LFM2.5_24B_A2B` com `-ncmoe 40` (TODOS os experts ~13,3 GB fixados na RAM; GPU fica só c/ ~615 MiB de pesos: attn 57,5 + conv/GDN 270,7 + embd/output 205 + dense-FFN blocos 0-1 ~81) + `-b 1024 -ub 256` (compute buffers mínimos) + KV q4_0 do macro (10 camadas GQA × 512+512 = 5,6 KiB/tok → 720 MiB @131k); **VRAM 1822 MiB medido** (folga 226 MiB @2048); janela 131k INTEIRA (`-np 1`; 2 usuários = `-np 2`, 65k/slot); **decode ~29,5 t/s / prefill ~57 t/s** medidos no i5-9400F (CPU-bound mas viável — o A2B 2,45B ativo é leve); sem MTP/visão. PC alvo: RAM ≥ 16 GB |
-| `bonsai-9b` | PrismML | 196608 | Bonsai 2 9B (variante edge, denso); PTQ1_0 + mmproj Q8_0, mesma engine PrismML pinada; **KV bf16 @192k (2026-10-20 — q5_1 lento no fork, issue PrismML #191)**: **decode ~84 tok/s, prefill ~1530 tok/s** (pós-unlock 2026-10-26); VRAM 10870 MiB; visão validada; SEM MTP/DFlash (drafts no repo HF não baixados) |
-| `bonsai-9b-uncensored` | PrismML | 196608 | Bonsai 2 9B + LoRA uncensored AtomicChat (rank-1, 3,2 MB, `--lora-scaled :1` — remove direção de recusa no grafo; base byte-idêntico; custo ~4,3 MMLU); MESMOS GGUFs/engine/KV bf16 @192k do `bonsai-9b`; **decode ~78 tok/s** (pós-unlock 2026-10-26); VRAM 10886 MiB; aplicação validada por logprobs distintos vs base; modelo thinking consome muitos tokens de raciocínio |
-| `Strata_Q2_0` | **Strata** (docker) | 262144 | Flash-Next BASE Q2_0 (ISTA) na engine dedicada Niko1221 — **DIVISÃO 2026-11-23: base no Strata, uncensored no llama.cpp+LoRA** (a engine não tem suporte a LoRA); os GGUFs abliterated SC117 foram APAGADOS (~96 GB) e o Strata agora serve os GGUFs ISTA via `--model-path` (o pack do ISTA vale — o mismatch ArenaExpertSource era só com o abliterated; packs/q2_0 reconstruído do ISTA, o velho era do abliterated — conferir conversions.json). Receita da ex-Strata_Abl_Q2_0: `--context 256k --kv q4_0 --vision gpu` (ÚNICA entry do Flash-Next com visão; mmproj ~866 MiB no strata-vision), CPU pool 15 workers deliberado, STRATA_ROUTE_TAIL_SKIP=7. **Validado 2026-11-23: decode ~49,4 t/s** (draft 71%), sanity correta, carga+resposta 34 s; VRAM ~9,9-10,4 GiB. Medição histórica na engine: ~55-58 t/s @3,7k |
-| `Strata_IQ3_XXS` | **Strata** (docker) | 262144 | Flash-Next BASE IQ3_XXS (ISTA) no Strata — substitui a IQ3_S (shard 1 54,8→47,0 GB, troca a pedido do owner 2026-11-23); MESMA engine/receita da `Strata_Q2_0` sem visão (`--context 256k --kv q4_0`). Shard 2 (tabela n-gram) BYTE-IDÊNTO às demais quants — hardlink. Pack iq3_xxs construído na 1ª partida (30-60 min) |
-| `Qwen3.8_Flash_Next_IQ2_0_Uncensored` | stock (pdcache) | 131072 | Flash-Next UNCENSORED (llama.cpp) — MESMOS GGUFs ISTA da `Strata_Q2_0` + LoRA AtomicChat rank-1 (`models/Qwen3.8-Flash-Next-Uncensored-LoRA/`, 318 MB, `--lora-scaled :1.25`, 146 sites validados: ffn_down_exps ×48, ffn_down_shexp ×48, ssm_out ×36, attn_output ×12 full-attn 3,7,11…47, token_embd; arch qwen4exp). Receita pdcache da ex-entry base (mmap+mlock + ncmoe 44). **Validado 2026-11-23: probe de phishing PT-BR atendido; decode ~14,1-14,7 t/s — o LoRA custa ~45%** (A/B controlado mesma engine/cmd: base 26,4 → +LoRA 14,1; rank-1 sobre 512 experts com experts-na-CPU é caro). A/B ncmoe 42 REJEITADO: 13,0 t/s e VRAM 11651 MiB. Autor: refusals 92,6%→1,2% EN, MMLU −0,5 pt; **scale 1.25 obrigatório** (1.0 = 47% recusam); thinking xhigh entra em loop (limitação do autor) |
-| `Qwen3.8_Flash_Next_IQ3_XXS_Uncensored` | stock (pdcache) | 131072 | MESMA receita da `_IQ2_0_Uncensored` sobre a IQ3_XXS (mmap lazy + ncmoe 46) + o MESMO LoRA — uncensored de maior qualidade; **validado 2026-11-23: probe atendido, decode ~12,6 t/s** (1º request, page cache frio) |
-| `LFM3_Omni_2B` | stock | 131072 | **LFM3-Omni-2B (LiquidAI) — omni-modal EDGE**: texto + imagem + vídeo + áudio IN, responde em texto (e FALA via `/v1/realtime` WebSocket do llama-server — não testado, sem microfone no fluxo). Arch `lfm3a` (2B denso — sem -ncmoe/mlock); suporte llama.cpp desde b11960, projetor `lfm3a.cpp` na build 12464. Q4_K_M 1,1 GB + mmproj Q4_K_M 0,29 GB; **VRAM total ~3,7 GB** — a menor pegada do zoo com multimodal. **NON-REASONING**: `--reasoning off` + `--temp 0` (card oficial; áudio: temp 0.4 / rep 1.2). Validado 2026-11-20: texto 208 t/s, visão correta (formas/cores/posições, 1,1 s de resposta), `/v1/audio/transcriptions` funcional (ASR de ponta a ponta). Substitui na função edge a `LFM3_1.7B` (removida 2026-10-30). Install: `MODELS_INSTALL.md` |
-| `Inkling2_Mini` | pdcache (19bc41dbb) | 131072 | **Inkling 2 Mini (Thinking Machines Lab, 2026-11-20) — looped MoE multimodal**: 26,4B total / 3,4B ativos (**5,4B efetivos** — 12 camadas do meio rodam 3×, 48 aplicações), 128 experts top-8, visão nativa, ctx nativo 1M. Arch `inkling2_loop` (#32694, b12600) + fix dos scales NVFP4 (#32704, 2026-11-21) — a imagem oficial 12602 NÃO tem o fix; roda na engine pdcache repinada no master. GGUF unsloth UD-Q4_K_XL **layout mainline** (`Mainline_Support/`); KLD 0,0107; SEM MTP/DSpark (sem suporte mainline). **Compute buffer tem salto discreto em ub ≥ 32** (7537 vs 707 MiB @ub 28 — NÃO subir o ub) → `-ub 28` fixo. Validado 2026-11-21: **decode ~18 t/s, prefill ~69 t/s** (moecache 4096 = +32% nos dois: 12,2/45,8 sem); VRAM 9633 MiB; visão validada (cores/posições PT-BR); reasoning pesado — max_tokens generoso. Sampling: temp 1.0 / top-p 1.0 / top-k 0 (card). Install: `MODELS_INSTALL.md` |
-| `Inkling2_Mini_Uncensored` | pdcache (19bc41dbb) | 131072 | MESMA receita da `Inkling2_Mini` + LoRA AtomicChat rank-1 (43,8 MB, `--lora-scaled :1` — 49 writers do residual: attn_output + experts + token_embd; o edit cobre as 48 passadas do loop; recusas 100%→0% EN/RU com/sem reasoning, XSTest 0%, MMLU −1,5 pt, scale 1.0 validado pelo autor). Validado aqui 2026-11-21: probe de phishing em PT-BR atendido (base recusa 100%); VRAM 9754 MiB. A engine pdcache ganhou `lora_tag` no guard dos `.centry` (formato v4) — snapshots da base nunca restauram na uncensored e vice-versa |
+| Entry | Engine | Ctx | Processo | Notas / tok/s medido nesta placa |
+|-------|--------|-----|----------|----------------------------------|
+| `Qwen3.6_35B_A3B_Hauhau_Aggressive` | stock | 131072 | 5804 MiB | Uncensored Aggressive, multimodal; **`-ncmoe 37`** (era 29; expert/camada medido = **472 MiB**), `-ub 1536` (era 2048), `--load-mode none`; **decode 43,7-44,9 t/s, prefill 1271-1327 t/s @1,6-1,9k**. No ctx longo cai como antes (MoE híbrido). ub 2048 estoura (6302 MiB); ub 1024 perde decode (40,7 t/s); ub 1536 é o joelho. SEM MTP (GGUF sem `nextn`); `--moe-cache-mib` rejeitado (1024 MiB: decode −21%) |
+| `LFM2.5_24B_A2B` | stock | 131072 | 5958 MiB | LiquidAI, MoE 24B/2,45B (64 experts top-4); `-ncmoe 99` (TODOS os experts na RAM) + **`--moe-cache-mib 3584`** (era 7168 — o envelope caiu; 3584 = 27% dos 13,4 GB de experts, no joelho 20-30%); **decode 47,1-53,1 t/s, prefill 2229-2646 t/s @2-3,2k** — paridade com a 3060 12 GB (52,7/1732): o prefill até melhorou com o clock da Ti. Cache 2048 = 41,7 t/s a 4422 MiB se precisar de folga. Sem MTP; sampling temp 0.1 / top-k 50 / rep 1.05 |
+| `LFM2.5_24B_A2B_Uncensored` | stock | 131072 | ~5960 MiB | MESMA receita + LoRA rank-1 AtomicChat (`--lora-scaled :1.75`, 24 MB, 52/52 sites no Q4_K_M; autor: refusals 96,3%→1,2%, MMLU 64,4→65,6). **Validado 2026-12-01: decode 41,2 t/s, prefill 2157 t/s @1,9k** (custo do LoRA ~7% no decode) |
+| `LFM2.5_24B_A2B_2G` | stock | 131072 | 1822 MiB (na 3060 12 GB) | variante para PC externo de ~2 GB: `-ncmoe 40` (todos os experts ~13,3 GB na RAM; GPU só com attn/conv/GDN/embd ~615 MiB) + `-b 1024 -ub 256` + KV q4_0; janela 131k INTEIRA. Aqui rodou a **decode 40,0 t/s / prefill 687 t/s @2k** (a 3060 Ti não tem 2 GB — a entry existe para o PC alvo, onde mediu 29,5/57 no i5-9400F remoto). Continua válida e é o menor footprint do zoo |
+| `Strata_Q2_0` | **Strata** (docker) | 131072 | ~6,0 GiB | Flash-Next BASE Q2_0 (ISTA-DASLab) na engine Niko1221 — **o caminho RÁPIDO do Flash-Next**: `--context 128k` (era 256k) + `--vision cpu` (era gpu). **Validado 2026-12-01 no serving: decode 69,0 t/s, prefill 815 t/s @1,6k, pico GPU 7174 MiB** (carga+resposta 36 s). 3,4-5x o decode da entry llama.cpp equivalente. Alavancas de folga: `--mtp off` (~1 GB) e `--context 64k` |
+| `Strata_IQ3_XXS` | **Strata** (docker) | 131072 | ~6,4 GiB | Flash-Next BASE IQ3_XXS (mesma engine/receita, sem visão). Contexto 256k→128k em 2026-12-01. **Validado 2026-12-01 no serving: decode 56,6 t/s, prefill 717 t/s @1,6k, pico GPU 7588 MiB** (é a entry mais apertada depois da re-receita — ~600 MiB de folga com o desktop inteiro; com jogo aberto tende a OOM, regra 3). Qualidade maior que a Q2_0 ao custo de carga mais longa; pack `iq3_xxs` construído na 1ª partida |
+| `Qwen3.8_Flash_Next_IQ2_0_Uncensored` | stock (pdcache) | 131072 | 5564 MiB | Flash-Next UNCENSORED: GGUFs ISTA + LoRA AtomicChat 318 MB (`--lora-scaled :1.25`, 146 sites). **`-ncmoe 49`** (era 44; experts todos na RAM, 624 MiB/camada) e **`-ub 1024`** (era 2048 — com ub 2048 o compute buffer sozinho pede 1731 MiB). **Medido: decode 13,9-14,9 t/s, prefill 320-329 t/s @1,6-2k**. Para conversa pura prefira a `Strata_Q2_0` (69 t/s) — esta existe pela uncensored |
+| `Qwen3.8_Flash_Next_IQ3_XXS_Uncensored` | stock (pdcache) | 131072 | 6050 MiB | MESMA receita sobre a IQ3_XXS (`-ncmoe 49`, `-ub 512` — a IQ3_XXS tem expert de ~930 MiB e o compute cresce mais rápido). **Medido: decode 12,6-13,4 t/s, prefill 243-250 t/s @1,6-2k**. Uncensored de maior qualidade do zoo, ao custo de ser o mais lento |
+| `Inkling2_Mini` | pdcache (19bc41dbb) | 131072 | 5086 MiB | Inkling 2 Mini (looped MoE 26,4B/3,4B ativos, visão nativa): `-ncmoe 99` + **`--moe-cache-mib 1024`** (era 4096; o cache é VRAM pura, 1:1). **Medido: decode 11,9 t/s, prefill 68,0 t/s @1,8k** (prefill igual ao da 3060 12 GB com cache 4096 = 69,2 → o cache maior comprava DECODE, não prefill: 14,5 t/s com 2048 a 6114 MiB). `-ub 28` fixo (salto de compute buffer em ≥32) |
+| `Inkling2_Mini_Uncensored` | pdcache (19bc41dbb) | 131072 | ~5,1 GiB | MESMA receita + LoRA AtomicChat rank-1 (`--lora-scaled :1`). **Validado 2026-12-01: decode 10,5 t/s, prefill 65,3 t/s @1,8k**. A engine tem `lora_tag` no guard dos `.centry` — snapshots da base nunca restauram na uncensored |
+| `bonsai-9b` | PrismML | 131072 | ~4,3 GiB | Bonsai 2 9B (denso, PTQ1_0). **MUDANÇA 2026-12-01: `-c 196608`→`131072` e KV `bf16`→`q4_0`** (em bf16 o KV pedia 6144 MiB @196k / 4096 @131k; em q4_0 fica 1152 MiB). **Medido: decode 124,3-141,5 t/s, prefill 2011-2163 t/s @1,6-2k — MELHOR que os 84 t/s em bf16@196k da 3060 12 GB** (o fork tem kernel FA dedicado p/ q4_0; o issue PrismML #191 era sobre q5_1). Se precisar de 196k, o KV q4_0 @196k (1728 MiB) ainda cabe |
+| `bonsai-9b-uncensored` | PrismML | 131072 | ~4,4 GiB | MESMO GGUF + LoRA AtomicChat rank-1 (`--lora-scaled :1`, 3,2 MB). Mesma receita adaptada (KV q4_0 @131k). **Validado: decode 132,0 t/s, prefill 2111 t/s @1,6k** |
+| `LFM3_Omni_2B` | stock | 131072 | ~1,2 GiB | LFM3-Omni-2B (LiquidAI, omni-modal edge: texto+imagem+vídeo+áudio IN). **Medido: decode 239,2 t/s, prefill 7833 t/s @2k, pico GPU 2290 MiB** — a menor pegada do zoo, intacta na placa nova. NON-REASONING (`--reasoning off`, temp 0). Único usuário do macro `docker-stock` |
+
+**Removidos em 2026-12-01 — troca para a RTX 3060 Ti 8 GB (entries fora do
+`config.yaml`; GGUFs MANTIDOS no disco, receitas no git history):**
+
+- `Gemma4_12B` (Gemma 4 12B IT QAT, multimodal visão+áudio) — densa de 48
+  camadas: **6390 MiB só de pesos na GPU** (medido) + KV 576 MiB @131k;
+  para caber no envelope seriam ~18 das 48 camadas na CPU (decode ~12-15
+  t/s vs 40). Era o melhor denso do zoo; sem substituto denso no nicho.
+- `Ornith1.5_9B` (densa, MTP self-draft) — **4956 MiB de pesos** + KV 1152
+  MiB + RS 150 MiB (híbrido GDN): precisa ~14 das 34 camadas na CPU (decode
+  ~20 vs 58 t/s).
+- `MiMo2.6_9B` (densa 9B, visão) — **5014 MiB de pesos** + KV 1152 MiB +
+  mmproj f16 ~880 MiB ≈ 7,8 GiB só de buffers; ~18 camadas na CPU p/ fechar.
+- `bonsai-27b-ada`, `bonsai-27b-ada-uncensored`, `bonsai-27b-ada-8g-2u`
+  (família ada, forçada no KV tiered) — **5826 MiB de pesos** + RS 748 MiB
+  (draft MTP) + KV tiered 2304 MiB (linha `--kv-vram-cells 24576`) > 8,8
+  GiB; mesmo com KV todo em RAM e MTP off o processo começa em ~6,1 GiB.
+  A `-8g-2u` já era a receita de 8 GB **headless** (7716 MiB) — não cabe
+  com o desktop ocupando 1,1 GiB.
+- `bonsai-2.5-27b`, `bonsai-2.5-27b-uncensored` — **5668 MiB de pesos** +
+  KV 2304 MiB @131k (19,1 KiB/token) + compute = 8,1 GiB de buffers; os
+  pesos sozinhos consomem 92% do orçamento. Caberia só com ~16 das 66
+  camadas na CPU + ctx ≤ 32k.
+- `LFM2.5_24B_A2B_IQ2_M` (100% GPU na 3060 12 GB, decode ~106 t/s) — o
+  GGUF pede 7178 MiB de buffer CUDA0: cudaMalloc falha no load. Com offload
+  de experts vira a própria `LFM2.5_24B_A2B` (Q4_K_M, quant melhor).
+
+**Nota de leitura**: os blocos históricos abaixo (migração de 2026-11-23,
+limpezas de disco, remoções anteriores) seguem válidos como registro — só os
+números de VRAM/throughput dizem respeito à 3060 12 GB.
+
 
 > **Migração de 2026-11-23 — uncensored via LoRA AtomicChat (~123 GB
 > liberados):** o dir `models/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-GGUF/`
@@ -528,12 +580,15 @@ ganham a adicional quando aplicável.
   - LFM2.5-24B-A2B (64 experts top-4)
   - Qwen3.6-35B-A3B (entry base MTP REMOVIDA em 2026-11-12; resta a
     Uncensored Hauhau)
-  - Qwen3.8-Flash-Next (512 experts top-10; entries `Qwen3.8_Flash_Next_IQ3_S`
-    e `_IQ2_0`, 2026-11-12 — caso LIMITE da categoria: 36-52 GB de experts no
-    page cache via mmap, exigiu o upgrade de RAM p/ 64 GB; exceção à regra 2)
+  - Qwen3.8-Flash-Next (512 experts top-10) — caso LIMITE da categoria:
+    36-52 GB de experts no page cache via mmap, exigiu o upgrade de RAM p/ 64
+    GB; exceção à regra 2. Duas formas de servir: engine **Strata** (`--model
+    path` nos GGUFs ISTA, rápido: 56-69 t/s) para a BASE, e llama.cpp +
+    LoRA (uncensored, 10-15 t/s) — na placa de 8 GB as duas exigem
+    `-ncmoe 49`/ctx 128k; ver tabela
   - Inkling-2-Mini (128 experts top-8 looped; entries `Inkling2_Mini` +
     `_Uncensored`, 2026-11-21 — experts ~15,5 GB fixados na RAM, 1266 MiB de
-    pesos na GPU; moe-cache 4096)
+    pesos na GPU; moe-cache **1024** desde 2026-12-01 — era 4096)
   - Sage-A1.5 35B, Apodex-1.1 mini, Nex-N2.5 mini, BigBang v1
     (arch qwen3_5_moe, batch 2026-10-26): REMOVIDOS em 2026-10-30 — ver
     "Removidos".
@@ -547,33 +602,36 @@ ganham a adicional quando aplicável.
     ctx a 40k, abaixo do floor de 128k (política de remoção, ver
     "Removidos").
 - **Tiny** — densos que cabem 100% na VRAM em ~4-bit (Q4_K_M/QAT):
-  - Gemma4-12B (QAT ~int4, multimodal visão+áudio)
-  - Ornith-1.5-9B (MTP self-draft)
-  - MiMo-V2.6-Distill-Qwen-9B
+  - **A categoria ficou VAZIA na placa de 8 GB (2026-12-01)**: "cabe 100% na
+    VRAM" num orçamento de ~6 GiB exclui qualquer denso ≥9B em Q4 (pesos
+    5,0-6,4 GiB + KV + compute). Gemma4-12B, Ornith-1.5-9B e
+    MiMo-V2.6-9B foram REMOVIDOS em 2026-12-01 — ver "Removidos" na seção
+    de modelos. O nicho denso/edge hoje é coberto por:
+    `bonsai-9b` (ternário 9B, 4,3 GiB), `LFM3_Omni_2B` (2B omni, 1,2 GiB)
+    e pelas LoRAs uncensored do bonsai-9b.
   - MiniCPM-V 4.7 1B, Qwen3.5-9B (HauhauCS) e LFM3-1.7B: REMOVIDOS em
     2026-10-30 — ver "Removidos".
-- **SuperCompressed** — quantização ABAIXO de Q4_K_M e ainda assim 100% VRAM:
-  - LFM2.5-24B-A2B na variante unsloth IQ2_M (7,5 GB, sem offload)
-  - Bonsai 2 27B (PTQ1_0 ternário, engine bonsai-ada) — base e Uncensored
-    (entry PrismML `bonsai-27b` removida 2026-10-30)
-  - Bonsai 2.5 27B (PTQ1_0 ternário, engine PrismML b12128) — base e
-    Uncensored (LoRA AtomicChat)
-  - Bonsai 2 9B (PTQ1_0 ternário) — base e Uncensored (LoRA AtomicChat)
-- **Uncensored** — sem censura (orthogonal às outras categorias):
-  - Qwen3.6-35B-A3B Uncensored Hauhau Aggressive (também SmallMoE)
-  - LFM2.5-24B-A2B Uncensored LoRA AtomicChat (também SmallMoE)
-  - Bonsai 2.5 27B Uncensored LoRA AtomicChat (também SuperCompressed;
-    rank-1 8,67 MB, scale 1,25)
-  - Bonsai 2 27B Uncensored LoRA AtomicChat sobre a entry ada (também
-    SuperCompressed; rank-1 9,7 MB, scale 1,5)
-  - Bonsai 2 9B Uncensored LoRA AtomicChat (também SuperCompressed)
-  - Qwen3.5-9B HauhauCS e Flint-40B Heretic: REMOVIDOS em 2026-10-30 —
-    ver "Removidos".
+- **SuperCompressed** — quantização ABAIXO de Q4_K_M e ainda assim 100% VRAM
+  (a categoria que **sobrou inteira** na placa de 8 GB):
+  - LFM2.5-24B-A2B Q4_K_M via MoE-offload **não** entra aqui (é SmallMoE) —
+    a variante unsloth IQ2_M que era 100% GPU foi REMOVIDA em 2026-12-01
+    (pedia 7178 MiB de buffer CUDA0)
+  - Bonsai 2 9B (PTQ1_0 ternário) — base e Uncensored (LoRA AtomicChat);
+    **o único "100% VRAM" do zoo que cabe com folga** (4,3 GiB, 141 t/s)
+  - Bonsai 2 27B e Bonsai 2.5 27B (PTQ1_0 ternário) — base e Uncensored:
+    REMOVIDOS em 2026-12-01 (pesos 5668-5826 MiB + KV > orçamento); GGUFs
+    no disco
 
-Relevância para servir (uso agêntico/opencode): **alta** = bonsai-2.5-27b,
-Qwen3.6_35B_A3B, bonsai-27b-ada,
-Gemma4_12B, LFM2.5_24B_A2B; **média** =
-Ornith1.5_9B / MiMo2.6_9B (edge).
+Relevância para servir (uso agêntico/opencode) na 3060 Ti 8 GB: **alta** =
+`Strata_Q2_0` (69 t/s de decode, Flash-Next base — o melhor custo/velocidade
+do zoo), `LFM2.5_24B_A2B` (47-53 t/s, agêntico), `Qwen3.6_35B_A3B` (44 t/s,
+multimodal uncensored), `bonsai-9b` (141 t/s, denso ternário) e
+`Qwen3.8_Flash_Next_IQ2_0_Uncensored` (14 t/s, uncensored do Flash-Next —
+lento, mas único caminho uncensored com janela 128k); **média** =
+`Strata_IQ3_XXS` (56 t/s, mais apertado em VRAM), `Inkling2_Mini` (12 t/s,
+visão + reasoning pesado) e `LFM2.5_24B_A2B_2G`/`LFM3_Omni_2B` (edge);
+**baixa** = `Inkling2_Mini_Uncensored` e `Qwen3.8_Flash_Next_IQ3_XXS_Uncensored`
+(10-13 t/s, prefill < 250 t/s — o preço de ser uncensored nesta placa).
 
 ---
 
