@@ -18,8 +18,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 # Deve espelhar o ARG STOCK_COMMIT do Dockerfile (commit pinado, nunca HEAD).
-STOCK_COMMIT="19bc41dbb41e858eebc269b49ccdec1f0d28880c"
-STOCK_COMMIT_SHORT="19bc41dbb"
+STOCK_COMMIT="59b716523f1ba73be12a9f0f51eb4c072b7fa523"
+STOCK_COMMIT_SHORT="59b716523"
 IMAGE="llama.cpp-pdcache"
 
 docker build \

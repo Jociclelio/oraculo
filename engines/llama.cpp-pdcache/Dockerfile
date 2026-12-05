@@ -23,16 +23,19 @@
 # prompt_disk_save; hunks de prefix-only descartados — modo desabilitado).
 #
 # Fonte: https://github.com/ggml-org/llama.cpp, commit PINADO. Atualizado em
-# 2026-11-21 para 19bc41dbb (master de hoje: arch inkling2_loop do Inkling 2
-# Mini #32694 + fix dos scales do loop #32704 — SEM ele os quants unsloth
-# NVFP4 dão gibberish; a imagem oficial full-cuda 12602/418fe97b5 ainda está
-# 9 commits atrás do fix). ANTES: d3c3e242c (build 12464, imagem 2026-11-17).
+# 2026-12-04 para 59b716523 (master de 03/12 — suporte Qwen4 #33626; patch
+# RE-PORTADO de novo: o master refatorou server_prompt_cache::load ->
+# find_better() no server-slot-sched; o lookup de disco migrou para antes do
+# find_better e a seleção RAM ficou checkpoint-aware dentro dele. Validado
+# e2e no Qwen4-35B-A3B: unload -> restore prompt_n 4 de 1417). ANTES:
+# 19bc41dbb (master 2026-11-21, inkling2_loop + fix #32704) e d3c3e242c
+# (build 12464, imagem 2026-11-17).
 FROM nvidia/cuda:13.4.2-devel-ubuntu24.04
 
 ARG STOCK_REPO="https://github.com/ggml-org/llama.cpp"
-# Commit PINADO — master de 2026-11-21 (inclui inkling2_loop + fix #32704):
-#   version: 1.0.0-dev (build ~12605+, commit 19bc41dbb)
-ARG STOCK_COMMIT="19bc41dbb41e858eebc269b49ccdec1f0d28880c"
+# Commit PINADO — master de 2026-12-03 (inclui Qwen4 #33626 + --ple #31185):
+#   version: 1.0.0-dev (commit 59b716523)
+ARG STOCK_COMMIT="59b716523f1ba73be12a9f0f51eb4c072b7fa523"
 # Alvo: RTX 3060 (Ampere) — mesma arquitetura do build nativo de referência.
 ARG CUDA_ARCH="86"
 
