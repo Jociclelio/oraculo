@@ -775,6 +775,84 @@ models:
     cmdStop: ${docker-stop}
     ttl: 1800
 
+  # ---------------------------------------------------------------------
+  # Qwen4-35B-A3B (Alibaba/Qwen, 2026-12-03) — MoE híbrido 35B/3B ativos,
+  # arch `qwen4exp` (mesma família do Flash-Next), instalado 2026-12-04
+  # a pedido do owner. 40 camadas = 10 × (3×(GatedDeltaNet→MoE) →
+  # 1×(SparseAttention→MoE)), 256 experts top-8+1, vocab 248320.
+  # Total no GGUF ~56B params: 35B core + 20,5B de tabela n-gram ENGRAM
+  # (per_layer_token_embd, shard 2) + 2B MTP.
+  # - GGUF unsloth UD-Q4_K_XL (escolha do owner: Q4 em vez das baixas
+  #   bits do Flash-Next; UD-Q4_K_M descartado — o XL é o ponto igual ou
+  #   superior da unsloth). Shard 2 (tabela Engram IQ4_NL, 11,5 GB) é
+  #   BYTE-IDÊNTO em todas as quants até Q4_K_XL — está em HARDLINK de
+  #   UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf (só o shard 1
+  #   é exclusivo do Q4_K_XL; se re-baixar qualquer um dos dois, refazer o
+  #   ln — mesmo aviso do precedente ISTA). Alternar quant = baixar só o
+  #   shard 1 da nova (ver engram/README.md no repo HF). Shards 1
+  #   alternativos IQ3_XXS/IQ2_XXS testados e APAGADOS (decisão do owner:
+  #   Q4); o mmproj-F16 fica em disco para uma futura entry de visão.
+  # - Requer suporte qwen4 no master (PR ggml-org#33626, merge 2026-12-03):
+  #   engine pdcache REPINADA em 59b716523 (master de 03/12, patch
+  #   re-portado — o master refatorou find_better/load do
+  #   server-slot-sched). A imagem stock 12464 NÃO abre este modelo.
+  # - `-ot per_layer_token_embd=CPU` OBRIGATÓRIO: sem ele a tabela Engram
+  #   (11,5 GB em IQ4_NL) tenta ir para a VRAM e a carga morre.
+  # - `--load-mode none` + `-ncmoe 38` — ATENÇÃO À SEMÂNTICA (fonte
+  #   arg.cpp): o -ncmoe N move as experts das PRIMEIRAS N CAMADAS para a
+  #   CPU (não é N experts/camada!) — 999 e 40+ dão o mesmo resultado nas
+  #   40 camadas do Qwen4. Com 38, as experts das 2 últimas camadas ficam
+  #   NA GPU. A/B de engine (2026-12-04, llama.cpp-stock vanilla 59b716523,
+  #   mesma receita, temp 0):
+  #     ncmoe 999 (base):  decode 38,7-39,2 t/s, prefill 743 @9k, VRAM 5000 MiB
+  #     +moe-cache 1024:   39,3 curto / 33,4 @9k (THRASH -15%) / VRAM 6024 —
+  #                        REJEITADO (regra do joelho ≥20-30%: 1 GiB = 5% do
+  #                        pool de ~19 GB)
+  #     ncmoe 39 (1 cam.): decode 41,1 t/s (+5%), VRAM 6036 MiB
+  #     ncmoe 38 (2 cam.): decode 42,6-43,6 t/s (+10%), prefill 762 @9k,
+  #                        VRAM 6598 MiB ← CONFIG DA ENTRY
+  #   O total de 36,2 GB de GGUF fica em RAM (64 GB) sem mmap. ncmoe 38 deixa
+  #   ~0,7 GiB de folga na GPU (o piso da política) — COM JOGO ABERTO usar
+  #   ncmoe 39+ ou aceitar OOM.
+  # - KV mínimo (só 10 camadas SparseAttention com 2 KV heads × 256 =
+  #   ~5,1 KiB/token em q4_0 → ~670 MiB @131k); GDN não usa KV.
+  # - MTP: head nextn (blk.40) EMBUTIDA no GGUF — self-draft `--spec-type
+  #   draft-mtp` (regra 5, sem --model-draft). A/B medido: n-max 4 = 24,6
+  #   t/s (PIOR que sem draft, 37,7); n-max 2 = 39,5-40,3 t/s (+5-7%) —
+  #   com experts na CPU o passe do draft re-streama pesos; sweet spot 2.
+  #   O arquivo MTP/mtp-Q8_0 do repo HF não é necessário (apagado).
+  # - VALIDADO 2026-12-04 (3060 Ti, display ativo, fingerprint b1-59b7165;
+  #   números finais com -ncmoe 38): decode 42,6-43,6 t/s curto / 40,5 @9k,
+  #   prefill 762 t/s @9k, VRAM processo 6598 MiB @131k, carga fria 22 s
+  #   (page cache quente). pdcache e2e: prompt 1.4k -> unload -> prompt_n 4
+  #   (restauro de 1466 tokens em 10 ms do .centry de 300 MB). Thinking
+  #   separado em reasoning_content; orçar max_tokens generoso.
+  # - Sampling do card: thinking temp 1.0 / top-p 0.95 / top-k 20 /
+  #   min-p 0; non-thinking 0.7 / 0.80 / 20 / presence 1.5. Reasoning
+  #   effort: xhigh/high/low/off (default high).
+  # - TESTADO NO STRATA (2026-12-04, engine 0.1.73 do feed v0.2.25):
+  #   RECUSADO — o pack builder conhece os tensors do Qwen4 (788 tensors,
+  #   "expert and PLE table bytes unchanged") mas o tokenizador do control
+  #   refusa a regra de pré-tokenização nova 'qwen4' ("a rule Strata
+  #   doesn't have yet") — recusa DELIBERADA de segurança (não splitar com
+  #   a regra errada). A engine própria do Qwen4 (`strata-q4`, groundwork
+  #   desde a 0.2.13) ainda não saiu no feed stable (seq 141). Issue
+  #   upstream #7773 aberta 04/12. RE-TESTAR quando o feed > 141 trouxer
+  #   o modelo; o head-to-head vale a pena (no Flash-Next a engine dedicada
+  #   deu 2-3x o decode do llama.cpp).
+  # ---------------------------------------------------------------------
+  Qwen4_35B_A3B:
+    cmd: |
+      ${docker-pdcache}
+      -m /models/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
+      --load-mode none
+      -c 131072 -ngl 99 -ncmoe 38
+      -ot per_layer_token_embd=CPU
+      -b 4096 -ub 512 -t 16
+      --spec-type draft-mtp --spec-draft-n-max 2
+    cmdStop: ${docker-stop}
+    ttl: 1800
+
   # Variantes de contexto longo (_96k/_128k) REMOVIDAS em 2026-10-15: o floor
   # subiu para 128k em todas as entries base (KV quantizado q5_1/iq4_nl),
   # tornando as variantes redundantes. Se algum modelo não couber em 128k,

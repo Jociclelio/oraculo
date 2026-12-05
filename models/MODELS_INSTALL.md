@@ -1090,6 +1090,79 @@ final e `curl -L -C - -o <arquivo> "<URL resolve/main/...>?download=true"`.
 
 ---
 
+## Qwen4-35B-A3B (Alibaba — entry `Qwen4_35B_A3B`, 2026-12-04)
+
+MoE híbrido 35B/3B ativos (arch `qwen4exp`, 40 camadas: 30 GDN + 10
+SparseAttention; 256 experts top-8+1), com tabela n-gram **Engram** de
+20,5B params (shard 2) e head MTP embutida. GGUF unsloth UD-Q4_K_XL
+(escolha do owner: Q4; a UD-Q4_K_M é dominada pelo XL). Total ~56B params
+no GGUF = 36,2 GB em 2 shards.
+
+```bash
+# Shard 1 (core Q4_K_XL, 24,7 GB) + shard 2 (tabela Engram IQ4_NL, 11,5 GB):
+hf download unsloth/Qwen4-35B-A3B-GGUF \
+  "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf" \
+  "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf" \
+  "mmproj-F16.gguf" \
+  --local-dir models/Qwen4-35B-A3B-GGUF
+
+# ECONOMIA: o shard 2 é BYTE-IDÊNTO em todas as quants até Q4_K_XL (mesmo
+# blob no HF). Se outro shard 2 Engram IQ4_NL já existir no disco (ex.: da
+# UD-IQ3_XXS), basta HARDLINK no lugar do shard 2 (feito em 2026-12-04):
+#   ln UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf \
+#      UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf
+# (hardlink quebra se qualquer um dos dois for re-baixado — refazer o ln.)
+```
+
+| Arquivo | Tamanho | Uso |
+|---------|---------|-----|
+| `UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf` | ~24,7 GB | entry `Qwen4_35B_A3B` |
+| `UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf` | ~11,5 GB | tabela Engram (hardlink da IQ3_XXS) |
+| `mmproj-F16.gguf` | ~0,9 GB | visão (em disco; entry ainda não expõe) |
+
+> ⚠️ **Engine: requer master ≥ PR ggml-org#33626** (suporte Qwen4, merge
+> 2026-12-03) — a imagem stock 12464 NÃO abre o modelo. A entry usa a
+> engine pdcache **repinada em `59b716523`** (patch re-portado sobre a
+> refatoração `find_better`/`load` do server-slot-sched; build com
+> `./engines/llama.cpp-pdcache/build.sh`). Fingerprint: `b1-59b7165`.
+
+> ⚠️ **`-ot per_layer_token_embd=CPU` é obrigatório** — sem ele a tabela
+> Engram tenta ir para a VRAM (11,5 GB) e a carga morre. Com
+> `--load-mode none` + `-ncmoe 38` as experts das 2 últimas camadas ficam
+> na GPU e o resto na RAM (64 GB OK; sem mmap — regra 2). ATENÇÃO à
+> semântica do flag (fonte `common/arg.cpp`): `-ncmoe N` move as experts
+> das **PRIMEIRAS N CAMADAS** para a CPU — não é N experts/camada; 999 e
+> 40+ são equivalentes num modelo de 40 camadas.
+
+> **MTP**: head nextn embutida no GGUF → `--spec-type draft-mtp` SEM
+> `--model-draft` (regra 5). A/B: n-max 2 = 39,5-40,3 t/s (+5-7% vs sem
+> draft); n-max 4 = 24,6 t/s (PIOR — o passe do draft re-streama pesos dos
+> experts na CPU). O arquivo `MTP/mtp-Q8_0.gguf` do repo não é necessário.
+
+> Validado 2026-12-04 (3060 Ti 8 GB, display ativo): decode 42,6-43,6 t/s
+> curto / 40,5 @9k, prefill 762 t/s @9k, VRAM processo 6598 MiB @131k, KV
+> ~670 MiB (10 camadas SA × 2 KV heads × 256 em q4_0). **A/B de cache de
+> experts (engine vanilla 59b716523)**: `--moe-cache-mib 1024` REJEITADO
+> (decode 39,3 curto mas 33,4 @9k = thrash -15%; 1 GiB cobre só 5% do pool
+> de ~19 GB de experts — a regra do joelho ≥20-30% não é alcançável nesta
+> placa com Q4); `-ncmoe 39` = alternativa conservadora (+5%, 6036 MiB).
+> pdcache e2e: prompt 1,4k → unload → restore `prompt_n` 4 de 1417 (10 ms).
+> Sampling do card: thinking temp 1.0 / top-p 0.95 / top-k 20; non-thinking
+> 0.7 / 0.80 / 20 / presence 1.5. Reasoning effort xhigh/high/low/off
+> (default high) — thinking separado em `reasoning_content`; orçar
+> `max_tokens` generoso.
+
+---
+
+> ⚠️ **Engine Strata testada e RECUSADA (2026-12-04)**: a engine 0.1.73
+> (feed v0.2.25) reconhece os tensors do Qwen4 (o pack builder processa o
+> GGUF, "expert and PLE table bytes unchanged"), mas o tokenizador do
+> control refusa a regra de pré-tokenização nova `'qwen4'` (deliberado —
+> não splitar com a regra errada) e a engine própria do Qwen4
+> (`strata-q4`, groundwork desde a 0.2.13) ainda não saiu no feed stable
+> (sequência 141). Issue upstream #7773. Re-testar quando o feed passar
+> de 141 — no Flash-Next a engine dedicada deu 2-3× o decode do llama.cpp.
+
 ## LFM3-Omni-2B (LiquidAI — omni-modal edge, entry `LFM3_Omni_2B`, 2026-11-20)
 
 Modelo omni-modal **2B denso** (arch `lfm3a`): entende **texto, imagem, vídeo e
