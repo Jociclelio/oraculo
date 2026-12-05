@@ -1154,14 +1154,22 @@ hf download unsloth/Qwen4-35B-A3B-GGUF \
 
 ---
 
-> ⚠️ **Engine Strata testada e RECUSADA (2026-12-04)**: a engine 0.1.73
-> (feed v0.2.25) reconhece os tensors do Qwen4 (o pack builder processa o
-> GGUF, "expert and PLE table bytes unchanged"), mas o tokenizador do
-> control refusa a regra de pré-tokenização nova `'qwen4'` (deliberado —
-> não splitar com a regra errada) e a engine própria do Qwen4
-> (`strata-q4`, groundwork desde a 0.2.13) ainda não saiu no feed stable
-> (sequência 141). Issue upstream #7773. Re-testar quando o feed passar
-> de 141 — no Flash-Next a engine dedicada deu 2-3× o decode do llama.cpp.
+> ✅ **Engine Strata: RESOLVIDO no 0.2.28 (2026-12-05)** — a recusa do
+> 0.1.73 (tokenizador sem a regra `'qwen4'`, issue #7773) saiu no feed: o
+> suporte ao Qwen4 chegou no **0.2.26** com a engine dedicada
+> `strata-q4-lite` (0.1.74; na imagem 0.2.28 é a **0.1.75.1, embutida** em
+> `/opt/strata/components/shapes/q4_lite` — sem download no start). Entry
+> **`Strata_Qwen4_35B_A3B`** no config serve o MESMO GGUF via `--model-path`
+> (`strata scan` reconhece os arquivos pelo conteúdo; 1º start faz
+> preparação one-time de `trunk40.gguf` 24 GB + pack em Strata-data).
+> Medido (3060 Ti, KV q4_0, temp 0): **decode 55,7-58,5 t/s (+30-37% vs
+> llama.cpp), prefill 1574-1794 t/s de 5,5k→127k SEM degradação**, decode
+> 53,9-59,4 t/s com ctx cheio, needle ✓ @55k, MTP automático (`--spec 2`,
+> head embutida). Visão: `--vision off` — o mmproj publicado
+> (`mmproj-BF16.gguf`) difere 384 bytes do `mmproj-F16.gguf` local e o
+> Strata exige tamanho exato; para habilitar, baixar o BF16 (~0,9 GB) para
+> a pasta do modelo. A entry llama.cpp `Qwen4_35B_A3B` permanece (pdcache,
+> visão futura, LoRA).
 
 ## LFM3-Omni-2B (LiquidAI — omni-modal edge, entry `LFM3_Omni_2B`, 2026-11-20)
 

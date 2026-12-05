@@ -594,6 +594,56 @@ models:
     ttl: 1800
 
   # ---------------------------------------------------------------------
+  # Qwen4-35B-A3B (Alibaba, 2026-12-03) no STRATA (engine q4_lite) — o
+  # CAMINHO RÁPIDO do Qwen4 no zoo. Suporte chegou no Strata 0.2.26
+  # (engine strata-q4-lite 0.1.74); a recusa do 0.1.73 (regra de
+  # tokenização 'qwen4', issue #7773) está RESOLVA na imagem
+  # latest-cuda13 atual (0.2.28, engine 0.1.75.1 EMBUTIDA em
+  # /opt/strata/components/shapes/q4_lite — sem download no start).
+  # MESMO GGUF da entry llama.cpp `Qwen4_35B_A3B` (unsloth UD-Q4_K_XL,
+  # shard 2 Engram em hardlink) via --model-path — nada duplicado.
+  # - MEDIDO 2026-12-05 (3060 Ti, display ativo, KV q4_0, temp 0,
+  #   container de teste idêntico a esta entry): decode 55,7-58,5 t/s
+  #   (+30-37% vs llama.cpp 42,6-43,6); prefill 1782 @5,5k / 1794
+  #   @19,6k / 1721 @64k / 1574 t/s @127k — SEM degradação em ctx
+  #   profundo (a receita llama.cpp degrada); decode com ctx cheio
+  #   59,4 @64k / 53,9 @127k; pico de VRAM 7295 MiB TOTAL (processo
+  #   ~6,5 GiB — dentro do envelope). Needle test ✓ a 55k de
+  #   profundidade (e2e 32,7 s).
+  # - MTP automático: o engine escolhe --spec 2 sozinho (mesmo sweet
+  #   spot do llama.cpp; drafts accepted ~50-78%). A head nextn está
+  #   EMBUTIDA no GGUF — nenhum draft layer é baixado.
+  # - 1º start após limpeza faz preparação one-time (trunk40.gguf
+  #   24 GB + pack + expert-profile em Strata-data/models/
+  #   qwen4-35b-a3b/ — feita em 2026-12-05, ~28 GB no disco; se
+  #   apagarem, o próximo start refaz).
+  # - --vision off: o mmproj publicado (mmproj-BF16.gguf) difere 384
+  #   bytes do mmproj-F16 local e o Strata exige tamanho EXATO — para
+  #   habilitar visão, baixar o BF16 (~0,9 GB) p/ a pasta do modelo.
+  # - A entry llama.cpp `Qwen4_35B_A3B` PERMANECE no zoo: é o caminho
+  #   p/ pdcache, visão futura (mmproj-F16) e experimentos de LoRA.
+  # ---------------------------------------------------------------------
+  Strata_Qwen4_35B_A3B:
+    cmd: |
+      docker run --rm --name ls-${MODEL_ID} --gpus all --network host
+      --ulimit memlock=-1 --shm-size 2g
+      -v /home/jocic/.local/share/strata/Strata-data:/data/Strata-data
+      -v /home/jocic/oraculo/data/strata/state:/data/state
+      -v /home/jocic/oraculo/data/strata/config:/data/config
+      -v /home/jocic/oraculo/data/strata/home:/data/home
+      -v /home/jocic/oraculo/data/strata/install:/data/install
+      -v /home/jocic/oraculo/models:/home/jocic/oraculo/models:ro
+      -v /home/jocic/oraculo/llama-swap/strata-entrypoint.sh:/strata-entrypoint.sh:ro
+      --entrypoint /bin/sh
+      ghcr.io/niko1221/strata:latest-cuda13
+      /strata-entrypoint.sh ${PORT}
+      --family qwen4-35b-a3b --model ud-q4_k_xl
+      --model-path /home/jocic/oraculo/models/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL
+      --context 128k --kv q4_0 --vision off
+    cmdStop: ${docker-stop-strata}
+    ttl: 1800
+
+  # ---------------------------------------------------------------------
   # Qwen3.8-Flash-Next UNCENSORED via LoRA (AtomicChat) — llama.cpp é o
   # CAMINHO DA UNCENSORED (a engine Strata não tem suporte a LoRA): os
   # MESMOS GGUFs ISTA que o Strata serve na base + LoRA rank-1 de 318 MB
@@ -840,6 +890,11 @@ models:
   #   upstream #7773 aberta 04/12. RE-TESTAR quando o feed > 141 trouxer
   #   o modelo; o head-to-head vale a pena (no Flash-Next a engine dedicada
   #   deu 2-3x o decode do llama.cpp).
+  #   ATUALIZAÇÃO 2026-12-05: RESOLVIDO — o feed trouxe o suporte (0.2.26+,
+  #   engine q4_lite embutida na imagem) e a entry `Strata_Qwen4_35B_A3B`
+  #   mediu +30-37% de decode e ~2,3x de prefill sobre esta, sem degradação
+  #   até 127k. Esta entry permanece como o caminho p/ pdcache, visão
+  #   futura (mmproj-F16) e LoRA.
   # ---------------------------------------------------------------------
   Qwen4_35B_A3B:
     cmd: |

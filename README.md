@@ -421,13 +421,13 @@ carregado (ttl de 5 min). Também funciona sem `watch`, para consulta única.
 ## Modelos Disponíveis
 
 Fonte de verdade: [`llama-swap/config.yaml`](llama-swap/config.yaml) —
-**13 entries** (2026-12-01: 9 stock/pdcache + 2 Strata + 2 PrismML).
+**15 entries** (2026-12-05: 10 stock/pdcache + 3 Strata + 2 PrismML).
 
-Medições feitas **nesta máquina em 2026-12-01** (RTX 3060 Ti 8 GB), por carga
-real no serving (request de ~1,6-2k tokens, `nvidia-smi` amostrado a 1 Hz,
-desktop ativo ~1,1 GiB). "Processo" = VRAM do container do modelo (sem o
-desktop); o orçamento vigente é **~6 GiB de processo**. Os números da 3060
-12 GB estão no histórico do git/`AGENTS.md`.
+Medições feitas **nesta máquina** (RTX 3060 Ti 8 GB), por carga real no
+serving (request de ~1,6-2k tokens, `nvidia-smi` amostrado a 1 Hz, desktop
+ativo ~1,1 GiB). "Processo" = VRAM do container do modelo (sem o desktop);
+o orçamento vigente é **~6 GiB de processo**. Os números da 3060 12 GB estão
+no histórico do git/`AGENTS.md`.
 
 | Entry | Ctx | Decode | Prefill @2k | Processo | Categorias | Notas |
 |-------|-----|--------|-------------|----------|------------|-------|
@@ -437,6 +437,8 @@ desktop); o orçamento vigente é **~6 GiB de processo**. Os números da 3060
 | LFM2.5_24B_A2B_2G | 131072 | ~40 t/s | ~690 t/s | 1822 MiB | SmallMoE | receita p/ **PC externo de 2 GB** (`-ncmoe 40 -ub 256`); janela 131k inteira |
 | Strata_Q2_0 | 131072 | **~69 t/s** | ~815 t/s | ~6,0 GiB | SmallMoE | Flash-Next BASE Q2_0 na engine Strata; `--vision cpu`; o mais rápido do zoo |
 | Strata_IQ3_XXS | 131072 | ~57 t/s | ~717 t/s | ~6,4 GiB | SmallMoE | Flash-Next BASE IQ3_XXS no Strata (sem visão); entry mais apertada em VRAM |
+| Strata_Qwen4_35B_A3B | 131072 | **~56-58 t/s** | **~1780 t/s** | ~6,5 GiB | SmallMoE | Qwen4-35B-A3B na engine q4_lite (Strata 0.2.28); prefill 1,6-1,8k t/s **sem degradação até 127k**; o Qwen4 rápido |
+| Qwen4_35B_A3B | 131072 | ~40-44 t/s | ~760 t/s | ~6,45 GiB | SmallMoE | o mesmo Qwen4 no llama.cpp (pdcache); caminho p/ pdcache, visão futura e LoRA |
 | Qwen3.8_Flash_Next_IQ2_0_Uncensored | 131072 | ~14 t/s | ~320 t/s | 5564 MiB | SmallMoE + Uncensored | Flash-Next Q2_0 + LoRA AtomicChat (318 MB); `-ncmoe 49 -ub 1024` |
 | Qwen3.8_Flash_Next_IQ3_XXS_Uncensored | 131072 | ~13 t/s | ~245 t/s | 6050 MiB | SmallMoE + Uncensored | mesma receita na IQ3_XXS (`-ub 512`); mais lento, mais qualidade |
 | Inkling2_Mini | 131072 | ~12 t/s | ~68 t/s | 5086 MiB | SmallMoE | looped MoE 26,4B/3,4B ativos; visão nativa; `-ub 28`; moe-cache 1024 |
@@ -465,7 +467,8 @@ Detalhes e justificativas em [`AGENTS.md`](AGENTS.md#categorias-de-modelos-por-m
 
 - **SmallMoE** (MoE com offload de experts p/ RAM): LFM2.5-24B-A2B,
   Qwen3.6-35B Hauhau, Qwen3.8-Flash-Next (Strata nas base, llama.cpp nas
-  uncensored), Inkling-2-Mini (Sage/Apodex/Nex/BigBang/Nemotron/Xing
+  uncensored), Qwen4-35B-A3B (Strata = caminho rápido, llama.cpp =
+  pdcache/visão/LoRA), Inkling-2-Mini (Sage/Apodex/Nex/BigBang/Nemotron/Xing
   removidos — ver AGENTS.md; Raon-1 mini bloqueado: sem suporte no
   llama.cpp; K2-Horizon removido: contexto máx. 40k < floor 128k)
 - **Tiny** (cabem 100% na VRAM em ~4-bit): **vazia desde 2026-12-01** —
