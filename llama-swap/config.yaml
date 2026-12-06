@@ -958,9 +958,13 @@ models:
   #   é +20-33% no decode, +25-75% no prefill e −1,1 GiB de VRAM, com
   #   qualidade equivalente (7/7 respostas iguais, incl. problema
   #   AIME-style; cartão do ISTA: 99,6% da task avg do BF16).
-  # - NÃO RODA NO STRATA (testado 2026-12-06 na engine q4_lite 0.1.75.1):
-  #   sem kernel p/ os tipos mistos dos experts — "layer 1's experts are
-  #   ?/IQ2_XXS (ggml type 16), which this engine has no GPU kernels for".
+  # - NÃO RODA NO STRATA — re-testado 2026-12-06 na ÚLTIMA versão (imagem
+  #   0.2.28, Control 0.1.75.2, engine q4_lite 0.1.75.1; `strata update
+  #   --check` = mais novo do feed). O prep monta trunk+pack e o engine
+  #   recusa no load: "layer 1's experts are ?/IQ2_XXS (ggml types 29/16),
+  #   which this engine has no GPU kernels for" (29 = IQ1_M no down, 16 =
+  #   IQ2_XXS no gate/up). O main do Strata já tem IQ1_M no iq_kernels.hpp,
+  #   então deve funcionar num release futuro da engine.
   #   A `Strata_Qwen4_35B_A3B` (UD-Q4_K_XL) segue o caminho RÁPIDO
   #   (decode 72-74 t/s, prefill ~2k t/s medidos no mesmo dia).
   # - AO LADO do Q4 a pedido do owner (2026-12-06) SÓ para comparação;

@@ -1193,12 +1193,18 @@ ln models/Qwen4-35B-A3B-GGUF/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.
 > `59b716523`) — é GGUF padrão, sem kernel extra. `-ot
 > per_layer_token_embd=CPU` continua obrigatório (tabela Engram).
 
-> ⚠️ **Não roda no Strata** (testado 2026-12-06, engine q4_lite 0.1.75.1): a
-> alocação não-uniforme usa experts em tipos que a engine não tem kernel —
-> `layer 1's experts are ?/IQ2_XXS (ggml type 16), which this engine has no
-> GPU kernels for`. Com `--model-path --custom-label` o trunk é preparado,
-> mas o load morre. Para o caminho rápido, seguir no UD-Q4_K_XL
-> (`Strata_Qwen4_35B_A3B`).
+> ⚠️ **Não roda no Strata** (re-testado 2026-12-06 na ÚLTIMA versão: imagem
+> 0.2.28, Control 0.1.75.2, engine q4_lite 0.1.75.1 — `strata update --check`
+> diz que é o mais novo do feed estável). A alocação não-uniforme usa experts
+> em tipos que a engine não tem kernel — o load morre na primeira camada com
+> tipo fora da tabela: `layer 1's experts are ?/IQ2_XXS (ggml types 29/16),
+> which this engine has no GPU kernels for` (29 = **IQ1_M** no down, 16 =
+> IQ2_XXS no gate/up; a camada 1 do ISTA é `ffn_gate/up_exps IQ1_M` +
+> `ffn_down_exps IQ2_XXS`). O trunk e o pack são preparados normalmente
+> (`--model-path --custom-label`), o engine é que recusa. O `main` do Strata
+> já lista IQ1_M no `iq_kernels.hpp` (junto de IQ2_XXS/IQ2_XS/IQ2_S),
+> então deve passar a rodar quando um release trouxer essa engine; até lá,
+> para o caminho rápido, seguir no UD-Q4_K_XL (`Strata_Qwen4_35B_A3B`).
 
 > Medido (3060 Ti, display ativo, temp 0): `-ncmoe 38 -ub 1024` → prefill
 > 1047 @2k / 1493 @11k t/s, decode 56,2/60,1 t/s, VRAM processo 5988 MiB
