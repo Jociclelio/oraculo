@@ -127,7 +127,9 @@ O KV do slot fica residente até o `docker rm -f`.
 ## Arquitetura
 
 - **`llama-swap/config.yaml` é a FONTE DA VERDADE** dos parâmetros de cada
-  modelo (15 entries em 2026-12-05: 10 stock/pdcache + 3 Strata + 2 PrismML).
+  modelo (17 entries em 2026-12-06: 12 stock/pdcache + 3 Strata + 2 PrismML;
+  inclui a `Qwen4_35B_A3B_Uncensored` (LoRA) e a `Qwen4_35B_A3B_ISTA_IQ3_XXS`
+  em avaliação).
   `models/models.ini` é HISTÓRICO desativado — nada o lê.
   **Convenção de contexto** (VRAM validada por carga real, display idle):
   entry SEM sufixo = **128k** (floor, `-c 131072`), viabilizado pelo KV
@@ -483,6 +485,7 @@ intacto.
 | `bonsai-9b-uncensored` | PrismML | 131072 | ~4,4 GiB | MESMO GGUF + LoRA AtomicChat rank-1 (`--lora-scaled :1`, 3,2 MB). Mesma receita adaptada (KV q4_0 @131k). **Validado: decode 132,0 t/s, prefill 2111 t/s @1,6k** |
 | `LFM3_Omni_2B` | stock | 131072 | ~1,2 GiB | LFM3-Omni-2B (LiquidAI, omni-modal edge: texto+imagem+vídeo+áudio IN). **Medido: decode 239,2 t/s, prefill 7833 t/s @2k, pico GPU 2290 MiB** — a menor pegada do zoo, intacta na placa nova. NON-REASONING (`--reasoning off`, temp 0). Único usuário do macro `docker-stock` |
 | `Qwen4_35B_A3B` | pdcache (59b716523) | 131072 | ~6,45 GiB | Qwen4-35B-A3B (Alibaba, 2026-12-03; MoE 35B/3B, arch `qwen4exp` + 20,5B de tabela n-gram Engram no shard 2 + MTP embutido; unsloth UD-Q4_K_XL). **`-ncmoe 38`** — SEMÂNTICA POR CAMADA (fonte arg.cpp: move as experts das PRIMEIRAS N camadas p/ CPU; 2 últimas camadas com experts na GPU), **`-ot per_layer_token_embd=CPU`** OBRIGATÓRIO (Engram), `-ub 512`, draft-mtp n-max 2. **Medido 2026-12-04 (A/B engine stock vanilla): decode 42,6-43,6 t/s curto / 40,5 @9k, prefill 762 t/s @9k, VRAM processo 6598 MiB @131k** (+10% de decode vs ncmoe 999, que media 5000 MiB). **`--moe-cache-mib 1024` REJEITADO** (39,3 curto mas 33,4 @9k = thrash -15%; 1 GiB = 5% do pool de ~19 GB, abaixo do joelho 20-30%). pdcache e2e validado (unload → prompt_n 4 de 1417). Requer engine ≥ 59b716523 (PR #33626) — stock oficial 12949/ee4671584 (02/12, pré-Qwen4) NÃO abre. Com JOGO aberto: subir p/ ncmoe 39 (+5%, 6036 MiB) ou 999. Shard 2 em HARDLINK com a IQ3_XXS (ver config). mmproj-F16 em disco, visão ainda não exposta. Sem draft: 37,7 t/s; draft n-max 4: 24,6 t/s (pior). **Strata 0.1.73 RECUSAVA** (tokenizador sem a regra 'qwen4'; issue #7773) — **RESOLVIDO no 0.2.28**: a entry rápida agora é a `Strata_Qwen4_35B_A3B` (abaixo); esta permanece como o caminho p/ pdcache, visão futura (mmproj-F16) e LoRA |
+| `Qwen4_35B_A3B_ISTA_IQ3_XXS` | pdcache | 131072 | 5988 MiB | GSQ-RCO **IQ3_XXS** do ISTA-DASLab (quant **NÃO-UNIFORME**: tipo por tensor, 3,25 bpw — experts em IQ1_M/IQ2_XXS/IQ2_XS/IQ2_S/IQ3_XXS/IQ3_S, atenção/output IQ4_XS..Q6_K), ao lado do Q4 **só p/ comparação (2026-12-06)**. Shard 1 15,54 GB (vs 24,72); shard 2 = a tabela Engram IQ4_NL do Q4 em **HARDLINK**. **Medido 2026-12-06 (mesmo harness, temp 0): `-ncmoe 38 -ub 1024` = prefill 1047 @2k / 1493 @11k t/s, decode 56,2/60,1, processo 5988 MiB; `-ub 512` = 804/1067 e 58,2/57,7 @5436 MiB; ncmoe 999 = 50-52 @4896 MiB.** vs `Qwen4_35B_A3B` (UD-Q4_K_XL) no llama.cpp (642/851, 48,4/45,2, 6540 MiB): **+20-33% decode, +25-75% prefill, −1,1 GiB**, qualidade equivalente (7/7 testes iguais, incl. AIME-style; cartão do ISTA: 99,6% da task avg do BF16). **NÃO roda no Strata** — a q4_lite 0.1.75.1 não tem kernel p/ os tipos mistos (`layer 1's experts are ?/IQ2_XXS (ggml type 16) ... no GPU kernels`); a `Strata_Qwen4_35B_A3B` segue o caminho rápido |
 | `Strata_Qwen4_35B_A3B` | **Strata** (docker) | 131072 | ~6,5 GiB | Qwen4-35B-A3B na engine **q4_lite** (imagem 0.2.28, engine 0.1.75.1 EMBUTIDA em `shapes/q4_lite` — sem download no start), MESMO GGUF da entry llama.cpp via `--model-path`. **O CAMINHO RÁPIDO do Qwen4**: decode **55,7-58,5 t/s** (+30-37% vs llama.cpp), prefill **1574-1794 t/s** de 5,5k→127k **sem degradação** (llama.cpp degrada), decode com ctx cheio 59,4 @64k / 53,9 @127k, needle ✓ @55k (e2e 32,7 s). MTP auto (o engine escolhe `--spec 2`; head embutida, zero download). 1º start após limpeza: preparação one-time de trunk40.gguf 24 GB + pack (~28 GB em Strata-data). `--vision off`: o mmproj-BF16 publicado difere 384 bytes do F16 local e o Strata exige tamanho exato |
 
 **Removidos em 2026-12-01 — troca para a RTX 3060 Ti 8 GB (entries fora do
@@ -642,8 +645,10 @@ ganham a adicional quando aplicável.
     `_Uncensored`, 2026-11-21 — experts ~15,5 GB fixados na RAM, 1266 MiB de
     pesos na GPU; moe-cache **1024** desde 2026-12-01 — era 4096)
   - Qwen4-35B-A3B (256 experts top-8+1; entries `Qwen4_35B_A3B` llama.cpp +
-    `Strata_Qwen4_35B_A3B` engine q4_lite — o caminho rápido, 2026-12-05;
-    ambos com os experts ~19 GB na RAM; novo caso da família `qwen4exp`
+    `Strata_Qwen4_35B_A3B` engine q4_lite — o caminho rápido, 2026-12-05; e a
+    `Qwen4_35B_A3B_ISTA_IQ3_XXS` (GSQ-RCO não-uniforme do ISTA, llama.cpp, só
+    p/ A/B — o Strata não tem kernel p/ os tipos mistos dos experts);
+    todos com os experts ~19 GB na RAM; novo caso da família `qwen4exp`
     com tabela n-gram Engram de 20,5B params FORA da VRAM — projetada para
     SSD/RAM; no Strata a tabela PLE fica travada na RAM por política de
     residency do engine)

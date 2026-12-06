@@ -1171,6 +1171,42 @@ hf download unsloth/Qwen4-35B-A3B-GGUF \
 > a pasta do modelo. A entry llama.cpp `Qwen4_35B_A3B` permanece (pdcache,
 > visão futura, LoRA).
 
+### Variante GSQ-RCO IQ3_XXS (ISTA-DASLab — entry `Qwen4_35B_A3B_ISTA_IQ3_XXS`, 2026-12-06)
+
+Quant **não-uniforme** (GSQ + RCO) do MESMO checkpoint: um tipo escalar por
+tensor (por camada; gate/up separado do down), 3,25 bpw médio sobre os 34,5B
+de pesos. Experts em IQ1_M/IQ2_XXS/IQ2_XS/IQ2_S/IQ3_XXS/IQ3_S; atenção/output
+em IQ4_XS/Q4_K/Q5_K/Q6_K. Shard 1 = 15,54 GB (10 GB menor que o UD-Q4_K_XL).
+O repo publica a tabela Engram separada (`ngram/*.gguf`, BF16 41 GB ou Q8_0
+21,8 GB); aqui reaproveitamos a IQ4_NL de 11,5 GB já em disco por **HARDLINK**
+(só o shard 1 muda entre as quants; a tabela é a mesma).
+
+```bash
+hf download ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF \
+  --include "*IQ3_XXS*.gguf" --local-dir models/Qwen4-35B-A3B-GSQ-RCO-GGUF
+# shard 1 vai p/ IQ3_XXS/; o shard 2 é a tabela Engram (hardlink da UD-IQ3_XXS):
+ln models/Qwen4-35B-A3B-GGUF/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf \
+   models/Qwen4-35B-A3B-GSQ-RCO-GGUF/IQ3_XXS/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf
+```
+
+> Engine: precisa do MESMO master ≥ PR ggml-org#33626 (a pdcache pinada em
+> `59b716523`) — é GGUF padrão, sem kernel extra. `-ot
+> per_layer_token_embd=CPU` continua obrigatório (tabela Engram).
+
+> ⚠️ **Não roda no Strata** (testado 2026-12-06, engine q4_lite 0.1.75.1): a
+> alocação não-uniforme usa experts em tipos que a engine não tem kernel —
+> `layer 1's experts are ?/IQ2_XXS (ggml type 16), which this engine has no
+> GPU kernels for`. Com `--model-path --custom-label` o trunk é preparado,
+> mas o load morre. Para o caminho rápido, seguir no UD-Q4_K_XL
+> (`Strata_Qwen4_35B_A3B`).
+
+> Medido (3060 Ti, display ativo, temp 0): `-ncmoe 38 -ub 1024` → prefill
+> 1047 @2k / 1493 @11k t/s, decode 56,2/60,1 t/s, VRAM processo 5988 MiB
+> (`-ub 512`: 804/1067 e 58,2/57,7 a 5436 MiB; ncmoe 999: 50-52 a 4896 MiB).
+> A/B no llama.cpp contra a UD-Q4_K_XL (642/851, 48,4/45,2, 6540 MiB):
+> **+20-33% decode, +25-75% prefill, −1,1 GiB**, qualidade equivalente
+> (7/7 testes iguais; o cartão do ISTA reporta 99,6% da task avg do BF16).
+
 ## LFM3-Omni-2B (LiquidAI — omni-modal edge, entry `LFM3_Omni_2B`, 2026-11-20)
 
 Modelo omni-modal **2B denso** (arch `lfm3a`): entende **texto, imagem, vídeo e

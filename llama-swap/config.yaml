@@ -908,6 +908,76 @@ models:
     cmdStop: ${docker-stop}
     ttl: 1800
 
+  # ---------------------------------------------------------------------
+  # Qwen4-35B-A3B UNCENSORED via LoRA (AtomicChat) — MESMA receita da
+  # `Qwen4_35B_A3B` + LoRA `Qwen4-35B-A3B-Uncensored-LoRA.gguf` (102 MB,
+  # abliteration projetada com imatrix) a `--lora-scaled :1.4`: 0/50
+  # refusals no OR-Bench independente da AtomicChat (50 nocivos + 50
+  # benignos) com menos dano de fidelidade que o 1.8 (default assado;
+  # o README: base 19/20 recusas EN, LoRA 75->11 em 81 prompts).
+  # - `-ncmoe 39` (1 camada de experts na GPU a menos que a base): folga
+  #   de VRAM para o adapter (~102 MB) — a base com ncmoe 38 fica em
+  #   6598 MiB e o envelope não cobre a LoRA. Se sobrar folga, testar
+  #   38 (medido na base: +10% decode vs 999).
+  # - Plano do owner (2026-12-05): manter a LoRA SE a perda de decode
+  #   for < ~10%; acima disso, migrar para o GGUF assado
+  #   AtomicChat/Qwen4-35B-A3B-Uncensored-AD-Q4_K_M (38,6 GB — o edit
+  #   já vem no arquivo, sem custo runtime de LoRA; perde o hardlink
+  #   do shard 2 com a IQ3_XXS).
+  # - Guard do pdcache: a engine tem lora_tag nos snapshots .centry
+  #   (regra 9) — snapshots da base nunca restauram nesta entry.
+  # ---------------------------------------------------------------------
+  Qwen4_35B_A3B_Uncensored:
+    cmd: |
+      ${docker-pdcache}
+      -m /models/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
+      --lora-scaled /models/Qwen4-35B-A3B-Uncensored-LoRA/Qwen4-35B-A3B-Uncensored-LoRA.gguf:1.4
+      --load-mode none
+      -c 131072 -ngl 99 -ncmoe 39
+      -ot per_layer_token_embd=CPU
+      -b 4096 -ub 512 -t 16
+      --spec-type draft-mtp --spec-draft-n-max 2
+    cmdStop: ${docker-stop}
+    ttl: 1800
+
+  # ---------------------------------------------------------------------
+  # Qwen4-35B-A3B GSQ-RCO IQ3_XXS (ISTA-DASLab, 2026-12-06) — quant
+  # NÃO-UNIFORME (GSQ + RCO): um tipo escalar POR TENSOR (por camada, e
+  # gate/up separado do down), 3,25 bpw médio sobre os 34,5B de pesos.
+  # Experts em IQ1_M/IQ2_XXS/IQ2_XS/IQ2_S/IQ3_XXS/IQ3_S; atenção/output em
+  # IQ4_XS/Q4_K/Q5_K/Q6_K. Shard 1 = 15,54 GB (vs 24,72 do UD-Q4_K_XL);
+  # shard 2 = a MESMA tabela Engram IQ4_NL do Q4, em HARDLINK
+  # (models/Qwen4-35B-A3B-GSQ-RCO-GGUF/IQ3_XXS/...-00002-of-00002.gguf).
+  # - MEDIDO 2026-12-06 (3060 Ti, display ativo, temp 0, mesmo harness):
+  #   -ub 1024: prefill 1047 @2k / 1493 @11k t/s, decode 56,2 / 60,1 t/s,
+  #   VRAM processo 5988 MiB ← CONFIG; -ub 512: prefill 804/1067, decode
+  #   58,2/57,7, 5436 MiB; -ncmoe 999 + ub 1024: decode 50-52, 4896 MiB
+  #   (38 vence, como no Q4).
+  # - A/B contra a `Qwen4_35B_A3B` (UD-Q4_K_XL) no MESMO engine/receita:
+  #   Q4 = prefill 642/851 t/s, decode 48,4/45,2, VRAM 6540 MiB → o ISTA
+  #   é +20-33% no decode, +25-75% no prefill e −1,1 GiB de VRAM, com
+  #   qualidade equivalente (7/7 respostas iguais, incl. problema
+  #   AIME-style; cartão do ISTA: 99,6% da task avg do BF16).
+  # - NÃO RODA NO STRATA (testado 2026-12-06 na engine q4_lite 0.1.75.1):
+  #   sem kernel p/ os tipos mistos dos experts — "layer 1's experts are
+  #   ?/IQ2_XXS (ggml type 16), which this engine has no GPU kernels for".
+  #   A `Strata_Qwen4_35B_A3B` (UD-Q4_K_XL) segue o caminho RÁPIDO
+  #   (decode 72-74 t/s, prefill ~2k t/s medidos no mesmo dia).
+  # - AO LADO do Q4 a pedido do owner (2026-12-06) SÓ para comparação;
+  #   depois se define qual fica e qual sai. pdcache/checkpoints iguais.
+  # ---------------------------------------------------------------------
+  Qwen4_35B_A3B_ISTA_IQ3_XXS:
+    cmd: |
+      ${docker-pdcache}
+      -m /models/Qwen4-35B-A3B-GSQ-RCO-GGUF/IQ3_XXS/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf
+      --load-mode none
+      -c 131072 -ngl 99 -ncmoe 38
+      -ot per_layer_token_embd=CPU
+      -b 4096 -ub 1024 -t 16
+      --spec-type draft-mtp --spec-draft-n-max 2
+    cmdStop: ${docker-stop}
+    ttl: 1800
+
   # Variantes de contexto longo (_96k/_128k) REMOVIDAS em 2026-10-15: o floor
   # subiu para 128k em todas as entries base (KV quantizado q5_1/iq4_nl),
   # tornando as variantes redundantes. Se algum modelo não couber em 128k,
