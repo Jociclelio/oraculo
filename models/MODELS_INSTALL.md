@@ -1353,3 +1353,51 @@ no boot). Workflows API e mapeamento: `../DOCKER.md` (seção comfyui).
 - **Contexto**: `-c` maior consome mais memória. Use 49152 como padrão, 65536 apenas se a GPU permitir (meta do plano: ctx ≥ 64k razoável; Bonsai PTQ1_0 validado a 65536 com ~9,1 GiB de VRAM no processo).
 - **Flash Attention**: já vem ativado nas macros (`-fa on`).
 - **Monitorar VRAM**: Use `nvidia-smi` para verificar o uso de memória durante a inferência.
+
+## Qwen4-35B-A3B UNCENSORED "baked" para o Strata (AtomicChat LoRA queimada, 2026-12-06)
+
+A engine **q4_lite do Strata NÃO tem suporte a LoRA** (verificado no binário
+0.1.75.1 — só existe `--loop-adapter`, o add-on Loop) e **recusa fine-tunes**
+(`strata scan`: "does not know this model" — o check é por nome+tamanho contra
+os builds do catálogo). O caminho para o uncensor no Strata foi **queimar a
+LoRA nos pesos do GGUF unsloth preservando o layout exato**:
+
+| Arquivo | Tamanho | Uso |
+|---------|---------|-----|
+| `UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf` (baked) | 24,72 GB | shard 1 uncensored (em `Qwen4-35B-A3B-UD-Q4_K_XL-Uncensored-Baked-GGUF/`) |
+| shard 2 (Engram IQ4_NL) | 11,52 GB | **INTACTO** — nenhum alvo da LoRA nele |
+
+Pipeline (script `tools/bake_uncensored_qwen4.py` no repo; roda no oraculo, precisa de
+`pip install gguf` + imagem stock com `llama-quantize`):
+
+1. **Patched source**: os 122 tensors-alvo da LoRA (40× ffn_down_exps Q5_K +
+   40× ffn_down_shexp Q8_0 + 40× ssm_out Q8_0 + token_embd IQ4_NL +
+   blk.1.ple_value BF16) são dequantizados, recebem o delta
+   `scale × alpha/rank × B⊗A` (rank-1, alpha=1.0 → delta = 1.4 × outer) e
+   são reescritos em F16; os outros 789 tensors são copiados RAW.
+2. **`llama-quantize --allow-requantize --tensor-type-file tipos.txt`** com o
+   tipo ORIGINAL de todos os 911 tensors: os não-alvo saem byte-idênticos
+   (`cur_type != new_type` → cópia raw), os alvo são requantizados do F16.
+3. **Assembler byte-level**: arquivo final = header ORIGINAL (com split.*)
+   + payload dos alvo substituído in-place → **tamanho idêntico ao byte**
+   (24.719.106.144) → o check `[size]` do Strata passa.
+
+Validação: saída greedy idêntica a base+LoRA (prompt neutro) e uncensor ativo
+(base recusa, baked responde) — smoke test CPU-only com a engine stock
+59b716523 (a imagem oficial 12949 não abre o Qwen4).
+
+> ⚠️ Sem imatrix no requant dos alvo (a AtomicChat não publica o dela) — os
+> 122 tensors alvo têm um roundtrip extra de quantização.
+
+### Serving no hermes-machine (residente uncensored)
+
+O `models-unc/` no hermes contém o shard 1 baked + shard 2 (nomes do
+catálogo) → o `strata scan` dá "can start". O launch mapeia o build no slot
+`UD-Q4_K_XL` com `--custom-label Qwen4-Uncensored`, o que cria pack e
+tokenizer próprios em `Strata-data/packs/qwen4-35b-a3b-custom-qwen4-uncensored/`.
+**Pegadinhas do preset**: o launch regenera o preset a partir do run config
+(`install/strata-*.json`) — paths stale de pack/trunk40/ple precisam ser
+corrigidos lá (não só no preset); apagar o pack leva embora o tokenizer
+(re lançar pelo fluxo de setup reconstrói). Medido: decode 87-92 t/s com
+drafts MTP saudáveis (~72-76%) — velocidade plena do Strata com os pesos
+uncensored. Preset `qwen4-resident` + `strata-qwen4.service` (systemd).
